@@ -6,7 +6,7 @@
  */
 window.SCOREPATH_BUSINESS_INFO = Object.freeze({
   brandName: 'ScorePath',
-  legalBusinessName: '오답노트AI', // 현재 사업자등록증에 적힌 상호
+  legalBusinessName: '스코어패스', // 현재 사업자등록증에 적힌 상호
   representativeName: '김광영', // 대표자 성명 (사업자등록증 기준)
   businessRegistrationNumber: '640-39-01689', // 000-00-00000 형태
   businessAddress: '서울특별시 관악구 당곡2길 37-3, 1층(봉천동)', // 사업장 주소 (사업자등록증 기준)
