@@ -1,0 +1,4 @@
+User-agent: *
+Disallow: /api/
+
+Sitemap: https://e5jmcb0j26.onrender.com/sitemap.xml

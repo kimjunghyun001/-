@@ -3,11 +3,79 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ScorePath | 나에게 맞는 다음 공부</title>
+    <title>스코어패스(ScorePath) | AI 오답노트와 시험 대비 학습 추천</title>
+    <!-- SP-GOOGLE-V1 -->
+    <meta name="description" content="스코어패스에서 틀린 문제를 AI로 분석하고, 학습 전광판에서 오늘 복습할 개념을 확인하세요. 시험 날짜와 범위에 맞춰 다음 공부를 추천받을 수 있어요.">
+    <link rel="canonical" href="https://e5jmcb0j26.onrender.com/">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="스코어패스">
+    <meta property="og:title" content="스코어패스(ScorePath) | AI 오답노트와 시험 대비 학습 추천">
+    <meta property="og:description" content="스코어패스에서 틀린 문제를 AI로 분석하고, 학습 전광판에서 오늘 복습할 개념을 확인하세요. 시험 날짜와 범위에 맞춰 다음 공부를 추천받을 수 있어요.">
+    <meta property="og:url" content="https://e5jmcb0j26.onrender.com/">
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"스코어패스","alternateName":"ScorePath","url":"https://e5jmcb0j26.onrender.com/"}</script>
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="/scorepath-business.css" />
     <script defer src="/scorepath-business-info.js"></script>
     <script defer src="/scorepath-business-display.js"></script>
+<style>
+#spSizeBar{display:none}
+#spFullOptions[hidden]{display:none!important}
+#spFullOptions{border:1px solid #b7cef6;border-radius:14px;padding:12px;margin:10px 0;background:#f3f7ff;color:#183962;min-width:0}
+#spFullOptions label,#spFullSwitch{display:inline-flex;align-items:center;gap:7px;margin:4px 10px 4px 0;min-height:40px}
+#spFullOptions input,#spFullSwitch input{width:20px;height:20px;margin:0;accent-color:#2059ce}
+#spFullList{display:flex;flex-wrap:wrap}
+@media(max-width:768px){
+ #spSizeBar{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin:4px 0 12px}
+ #spSizeBar label,#spSizeBar select{width:auto;margin:0;font-size:16px}
+ #spSizeBar select{padding:7px 10px;min-height:42px}
+ html[data-sp-size="90"]{--sp-scale:.9;--sp-control:18px;--sp-touch:49px}
+ html[data-sp-size="80"]{--sp-scale:.8;--sp-control:20px;--sp-touch:55px}
+ #appShell{zoom:var(--sp-scale,1);min-width:0}
+ #appShell :is(input:not([type=checkbox],[type=radio]),textarea,select){font-size:var(--sp-control,16px)!important;max-width:100%;box-sizing:border-box}
+ #appShell :is(button,select){min-height:var(--sp-touch,44px);white-space:normal;overflow-wrap:anywhere}
+ #appShell .card{min-width:0;overflow-wrap:anywhere}
+ #appShell .button-row{flex-wrap:wrap}
+ #appShell .button-row>*{min-width:0;max-width:100%}
+}
+</style>
+<style id="sp6Styles">
+.sp6{font-family:inherit;border-radius:17px;padding:17px;margin:10px 0 16px;line-height:1.55;background:#fff;color:#18304a;border:1px solid #cfdae8;overflow-wrap:anywhere;text-align:left}
+.sp6 .sp6top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;font-weight:750;color:#08665e}
+.sp6 h3{font-size:21px;letter-spacing:-.6px;color:#152d48;margin:9px 0 6px;line-height:1.38}
+.sp6 p{font-size:14px;color:#40546a;margin:7px 0;line-height:1.6}
+.sp6 .sp6chip{background:#e4f6f1;border-radius:8px;padding:4px 8px}
+.sp6 .sp6bar{height:7px;background:#e8edf5;border-radius:6px;overflow:hidden;margin:12px 0}
+.sp6 .sp6bar i{height:100%;display:block;background:#08776f;border-radius:6px}
+.sp6 button.sp6go{display:block;border:0;background:#124c9d;color:#fff;font-size:16px;font-weight:750;padding:13px 10px;border-radius:11px;width:100%;margin:14px 0 4px;cursor:pointer}
+.sp6 button:disabled{opacity:.6}
+.sp6 summary{font-weight:700;font-size:14px;color:#284663;cursor:pointer;padding:12px 0}
+.sp6 details{border-top:1px solid #e0e6ee;margin:10px 0 0}
+.sp6 .sp6fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(124px,100%),1fr));gap:9px}
+.sp6 .sp6fields label{font-size:13px;display:block;margin:0;color:#324c67}
+.sp6 .sp6fields input{width:100%;font-size:16px;min-width:0;box-sizing:border-box;margin:4px 0 0;padding:10px;border-radius:10px;border:1px solid #adbdcf;background:white;color:#132c49}
+.sp6 .sp6stat{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:13px}
+.sp6 .sp6stat div{border-radius:10px;padding:10px;background:#f1f5fa}
+.sp6 .sp6stat strong{display:block;font-size:17px}
+.sp6 .sp6error{color:#a12726}
+#scorePathGeneralBoardV01 [data-sp6-old]>summary{cursor:pointer;font-size:14px;font-weight:700;color:#183d6b;padding:10px 0}
+</style>
+<style id="spCompact">
+#scorePathExamModeSwitchV01{background:none!important;border:0!important;padding:0!important;margin-bottom:10px!important}
+#scorePathExamModeSwitchV01 [data-exam-mode-toggle]{width:auto!important;flex:0 0 auto!important;margin:0!important;background:#f0f5fc!important;color:#214b81!important;padding:9px 12px!important;font-size:13px!important;min-height:40px}
+#scorePathExamModeSwitchV01 [data-exam-mode-status]{font-weight:650;color:#334155!important;font-size:15px!important;margin:0!important}
+#scorePathGeneralBoardV01{padding:0!important;border:1px solid #dce4ef!important;background:white!important;border-radius:16px!important;overflow-wrap:anywhere}
+#scorePathGeneralBoardV01>.sp6{border:0;margin:0;padding:16px;background:transparent}
+#scorePathGeneralBoardV01>details{border-top:1px solid #e4eaf2;margin:0;padding:0 16px;color:#334155;font-size:14px}
+#scorePathGeneralBoardV01>details>summary{cursor:pointer;line-height:44px;font-size:14px;font-weight:600}
+#scorePathGeneralBoardV01>details[open]{padding-bottom:14px}
+#scorePathGeneralBoardV01 [data-sp-recheck],#scorePathGeneralBoardV01 [data-sp5-board]{margin:0!important;border:none!important;padding:0!important}
+#cardInput .check-text{font-size:13px;font-weight:400;color:#52637a}
+#cardInput input,#cardInput textarea,#cardInput button{scroll-margin-bottom:110px}
+#sp5Tools{background:#f8fafc!important;border:1px solid #e1e8f0!important;padding:10px!important}
+#cardInput{padding-bottom:90px}
+html{scroll-padding-bottom:90px}
+</style>
+    <meta name="google-site-verification" content="H7MUIdDY2L_gmQ-2sIOUZCuPG8RmIZLLEp88jb6TEYs">
 </head>
 <body>
     <div class="wrap">
@@ -30,15 +98,15 @@
 
                 <h1>ScorePath</h1>
 
-                <p>
-                    지금 무엇을 공부할지, 한눈에.
-                </p>
-
             </div>
 
         </header>
+        <div id="spSizeBar"><label for="spSize">모바일 화면 크기</label>
+          <select id="spSize"><option value="100">100%</option><option value="90">90%</option><option value="80">80%</option></select>
+        </div>
 
         <div id="authCard" class="card auth-card">
+            <p style="margin:0 0 16px;line-height:1.65;font-size:15px;word-break:keep-all"><strong>스코어패스에서 오늘 공부할 내용을 확인하세요.</strong><br>AI 오답노트로 틀린 이유를 살펴보고, 학습 전광판에서 시험 범위와 학습 기록에 맞는 복습 순서를 추천받으세요.</p>
             <div class="auth-tabs">
                 <button id="showLoginTab" class="tab-btn active" type="button">로그인</button>
                 <button id="showRegisterTab" class="tab-btn" type="button">회원가입</button>
@@ -251,6 +319,13 @@
         />
 
 
+        <label id="spFullSwitch"><input id="spFull" type="checkbox">수능 · 전 과목 전 범위</label>
+        <fieldset id="spFullOptions" hidden>
+          <legend>응시 과목</legend>
+          <div id="spFullList"></div>
+          <p id="spFullHint" aria-live="polite"></p>
+          <small>내 과목을 모두 선택했어요. 제외할 과목은 체크를 풀고, 없는 과목은 과목 관리에서 추가하세요. 과목별로 시험이 하나씩 생기고 각 시험은 ‘전 범위’로 기록돼요. 성적은 과목별 공통값이며 하루 시간은 나눠 배정해요.</small>
+        </fieldset>
         <label for="examSubject">
             과목
         </label>
@@ -609,7 +684,7 @@
                         <div class="pricing-line">유사문제 1개</div>
                     </div>
                     <div class="pricing-card">
-                        <div class="pricing-title">유료 · 월 9,900원</div>
+                        <div class="pricing-title">유료 · 30일 9,900원</div>
                         <div class="pricing-line">AI 기본 분석 하루 15회</div>
                         <div class="pricing-line">응용문제 생성 하루 2회</div>
                         <div class="pricing-line">문제 저장 무제한 (정답 + 오답)</div>
@@ -621,7 +696,7 @@
                 <div class="button-row">
                     <button id="planFree" class="free-btn" type="button">무료 (개발 테스트)</button>
                     <!-- 기존 JS의 ID를 유지하여 개발 환경에서 테스트. 실제 결제/구독 연동 전에는 유료 판매 불가 -->
-                    <button id="plan8900" class="max-btn" type="button">유료 월 9,900원 (개발 테스트)</button>
+                    <button id="plan8900" class="max-btn" type="button">유료 30일 9,900원 (개발 테스트)</button>
                     <button id="resetUsageBtn" class="secondary-btn" type="button">테스트 리셋</button>
                 </div>
             </div>
@@ -632,7 +707,7 @@
                      새로운 학습 화면
                 ===================================== -->
 
-                <h2>✏️ 문제 풀기</h2>
+                <h2>문제 풀기</h2>
 
                 <p id="similarModeText"
                    class="usage-text"
@@ -656,7 +731,7 @@
                 <details class="scorepath-subject-settings">
 
                     <summary>
-                        ⚙️ 과목 추가·삭제
+                        과목 관리
                     </summary>
 
                     <div class="subject-manage-row">
@@ -709,7 +784,7 @@
 >
 
     <summary>
-        ⚙️ 시험·단원 변경
+        시험·단원 설정
     </summary>
 
     <label for="scorePathExam">
@@ -764,7 +839,7 @@
             font-weight:600;
         "
     >
-        📘 현재 공부하는 단원
+        단원
     </label>
 
     <input
@@ -772,23 +847,14 @@
         type="text"
         maxlength="80"
         autocomplete="off"
-        placeholder="예: 미분계수, 도함수, 산화와 환원"
+        placeholder="단원명"
         style="
             width:100%;
             box-sizing:border-box;
         "
     >
 
-    <small
-        style="
-            display:block;
-            margin-top:8px;
-            color:#64748b;
-        "
-    >
-        일반 모드에서 공부하는 단원을 입력하세요.
-        입력한 단원은 학습 기록과 전광판 분석에 활용됩니다.
-    </small>
+
 
 </div>
 
@@ -821,7 +887,7 @@
         class="secondary-btn"
         type="button"
     >
-        📷 사진 추가
+        사진 추가
     </button>
 
     <span
@@ -919,7 +985,8 @@
                 <input id="userAnswer" type="text" placeholder="내 답을 입력하세요" />
 
                 <label for="correctAnswer">정답</label>
-                <input id="correctAnswer" type="text" placeholder="정답을 입력하세요" />
+                <input id="correctAnswer" type="text" placeholder="모르면 비워두세요" />
+                <p class="check-text">빈칸 시 AI 풀이만 · 1회 차감 · 채점·저장 제외</p>
 
                 <!-- =====================================
                      ScorePath 21-180
@@ -1385,5 +1452,13 @@
   </div>
 </footer>
 
+<script defer src="/scorepath-kpn-review-link.js"></script>
 </body>
 </html>
+<!-- ScorePath mobile fixes 20261219 v3 -->
+
+<!-- ScorePath launch v6 20261219 -->
+
+<!-- ScorePath compact UI 7 -->
+
+<!-- ScorePath auto learning 8 -->
