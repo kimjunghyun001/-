@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import {mount,testHelpers as h} from './gate.mjs';
+import {installCommerce} from './commerce.mjs';
+const t=Date.now(),u={id:'user',email:'user@example.org'},s={};
+h.bind(s,u);
+const a=h.generate(s,t);
+assert.throws(()=>h.generate(s,t+1));
+for(let i=0;i<5;i++)assert.equal(h.check(s,'bad',t),false);
+assert.equal(h.check(s,a,t),false);
+assert.equal(h.check(s,h.generate(s,t+61000),t+800000),false);
+const b=h.generate(s,t+900000);
+assert(h.check(s,b,t+900001));assert(!h.check(s,b,t+900002));
+assert.throws(()=>h.review(s,'adult','doc01'));
+s.request='ABC';s.review='pending';h.review(s,'guardian','doc02');assert(s.approved);
+h.review(s,'revoke','doc03');assert(!s.approved);
+h.bind(s,{...u,email:'other@example.org'});assert(!s.verified);
+Object.assign(process.env,{NODE_ENV:'production',SCOREPATH_PAYMENT_MODE:'portone',PORTONE_STORE_ID:'store-fake',PORTONE_CHANNEL_KEY:'channel-key-live',PORTONE_API_SECRET:'fake',SCOREPATH_BILLING_KEY_SECRET:'1'.repeat(64),SCOREPATH_PG_ENV:'live',SCOREPATH_POLICIES_APPROVED:'true',SCOREPATH_LEGAL_RELEASE_READY:'true',SCOREPATH_ALLOW_LIVE_CHARGES:'true',SCOREPATH_SUPPORT_EMAIL:'a@example.org',SCOREPATH_BUSINESS_NAME:'mock',PORTONE_KPN_TEST_CHANNEL_KEY:'channel-key-test',SCOREPATH_ENABLE_KPN_TEST:'true'});
+delete process.env.RESEND_API_KEY;
+let routes={},calls=0,resp,st={};
+globalThis.fetch=async(url,options)=>{calls++;assert.equal(options.method,'GET');assert(url.startsWith('https://api.portone.io/billing-keys/'));return {ok:true,json:async()=>resp}};
+const add=(p,...args)=>routes[p.split('/').pop()]=args.at(-1);
+const app={locals:{scorePathNeon:{readLedger:()=>({users:{},payments:{},refundRequests:[]})}},get:add,post:add};
+installCommerce(app,{dataDir:'.',readDb:()=>({users:[]})});
+async function hit(path,body={},status=200){
+ const res={code:200,status(n){this.code=n;return this},json(x){this.value=x;return x}};
+ await routes[path]({currentUser:{...u,emailVerified:true,paymentEligibilityApproved:true},body,get:()=> '1',is:()=>true},res);
+ assert.equal(res.code,status,path+' '+JSON.stringify(res.value));return res.value
+}
+assert.equal((await hit('status')).realPaymentReady,false);
+await hit('subscribe',{billingKey:'billing-key-fake',agreedPolicyVersion:'2026-12-05-prelaunch-30d',confirmedAutoRenew:true},403);assert.equal(calls,0);
+const cfg={storeId:'store-fake',apiSecret:'fake',channelKey:'channel-key-live'};
+const mountMock=()=>mount(app,null,cfg,'v',9900,async(id,f)=>f(st));
+mountMock(); await hit('preflight');await hit('review',{},400);await hit('start',{approved:true},403);
+const code=h.generate(st,Date.now());await hit('verify',{code});await hit('review');await hit('start',{},403);
+h.review(st,'adult','doc04');await hit('agree',{confirmed:true,price:1,policy:'v'},403);await hit('agree',{confirmed:true,price:9900,policy:'v'});
+const q=await hit('start',{fullName:'테스트'});assert.equal(q.channelKey,'channel-key-test');
+const key='billing-key-mock';
+resp={billingKey:key,storeId:q.storeId,status:'ISSUED',channels:[{key:q.channelKey,pgProvider:'KPN',type:'TEST'}],customer:{id:q.customer.customerId},issueId:q.issueId};
+for(const bad of [{customer:{id:'other'}},{issueId:'other'},{storeId:'wrong'},{channels:[{...resp.channels[0],type:'LIVE'}]},{status:'DELETED'}])assert.throws(()=>h.verifyKey({...resp,...bad},st,key,{storeId:q.storeId,channel:q.channelKey},Date.now()));
+const req={billingKey:key,issueId:q.issueId};
+assert.equal((await hit('finish',req)).charged,0);await hit('finish',req,409);
+assert.equal(calls,1);assert(!JSON.stringify(st).includes(key));
+assert((await hit('preflight')).checked);
+process.env.PORTONE_KPN_TEST_CHANNEL_KEY=cfg.channelKey;mountMock();assert(!(await hit('preflight')).testAvailable);
+console.log('PASS: email, review, expiry, single use, PG mock, cross-account checks, charge lock');

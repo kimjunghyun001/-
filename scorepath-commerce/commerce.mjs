@@ -1,3 +1,5 @@
+import {mount as mountPrecheck,clean as cleanPrecheck} from './gate.mjs';
+// SCOREPATH_PRECHARGE_02. No new charges or schedules in this build.
 // ScorePath prelaunch commerce — single-process, file-backed beta implementation.
 // NO card details are collected. Real transactions require an adult merchant's PG contract.
 import fs from 'node:fs';
@@ -5,15 +7,16 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 const PRICE = 9900;
-const POLICY_VERSION = '2026-11-26-draft';
+const POLICY_VERSION = '2026-12-05-prelaunch-30d';
 const iso = () => new Date().toISOString();
 const uid = (prefix) => prefix + crypto.randomUUID().replace(/-/g, '');
 const str = (v, n = 1000) => String(v ?? '').trim().slice(0, n);
-const nextMonth = (date) => {
-  const d = new Date(date); const day = d.getUTCDate();
-  d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + 1);
-  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
-  d.setUTCDate(Math.min(day, last)); return d.toISOString();
+// Exactly thirty 24-hour days, NOT a calendar month.
+const SUBSCRIPTION_DAYS = 30;
+const next30Days = (date) => {
+  const base = new Date(date).getTime();
+  if (!Number.isFinite(base)) throw new Error('결제기간 기준 시각이 올바르지 않습니다.');
+  return new Date(base + SUBSCRIPTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
 };
 function isLoopback(req) {
   const ip = String(req.socket?.remoteAddress ?? '');
@@ -46,25 +49,50 @@ export function installCommerce(app, { dataDir, requireAuth, readDb, writeDb, bc
     cryptoKey: process.env.SCOREPATH_BILLING_KEY_SECRET || '',
     pgEnv: str(process.env.SCOREPATH_PG_ENV, 10).toLowerCase(),
     approved: process.env.SCOREPATH_POLICIES_APPROVED === 'true',
+    legalReleaseReady: process.env.SCOREPATH_LEGAL_RELEASE_READY === 'true',
     liveAllowed: process.env.SCOREPATH_ALLOW_LIVE_CHARGES === 'true',
     supportEmail: str(process.env.SCOREPATH_SUPPORT_EMAIL, 254),
     merchantName: str(process.env.SCOREPATH_BUSINESS_NAME, 80),
   };
   const realConfigured = pgMode === 'portone' && config.storeId && config.channelKey && config.apiSecret &&
-    /^[0-9a-fA-F]{64}$/.test(config.cryptoKey) && config.approved && config.merchantName &&
+    /^[0-9a-fA-F]{64}$/.test(config.cryptoKey) && config.approved && config.legalReleaseReady && config.merchantName &&
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(config.supportEmail) &&
     ['test', 'live'].includes(config.pgEnv) && (config.pgEnv === 'test' || config.liveAllowed);
   if (process.env.NODE_ENV === 'production' && pgMode === 'demo') {
     throw new Error('운영 환경에서는 데모 결제 모드를 사용할 수 없습니다.');
   }
   if (pgMode === 'portone' && !realConfigured) {
-    console.warn('[ScorePath commerce] PG 설정/약관 확정이 부족하여 실결제 기능은 차단됩니다.');
+    console.warn('[ScorePath commerce] PG 설정/약관·법적 출시 승인 부족: 결제 비활성. 실제 메일 인증/보호자 동의/환불 기능 검증 후 별도 점검 필요.');
+  }
+  // SCOREPATH_KPN_CHECK_01
+  function purchaseBlocks(user) {
+    if (config.pgEnv !== 'live') return [];
+    const blocks=[];
+    if(user?.emailVerified !== true) blocks.push('EMAIL_VERIFICATION_REQUIRED');
+    if(user?.paymentEligibilityApproved !== true) blocks.push('PURCHASE_APPROVAL_REQUIRED');
+    return blocks;
+  }
+  if(pgMode==='portone') {
+    const missing=[
+      !config.storeId && 'PORTONE_STORE_ID',
+      !config.channelKey && 'PORTONE_CHANNEL_KEY',
+      !config.apiSecret.trim() && 'PORTONE_API_SECRET',
+      !/^[0-9a-f]{64}$/i.test(config.cryptoKey) && 'SCOREPATH_BILLING_KEY_SECRET',
+      !config.merchantName && 'SCOREPATH_BUSINESS_NAME',
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(config.supportEmail) && 'SCOREPATH_SUPPORT_EMAIL',
+      !['live','test'].includes(config.pgEnv) && 'SCOREPATH_PG_ENV',
+      !config.approved && 'SCOREPATH_POLICIES_APPROVED',
+      !config.legalReleaseReady && 'SCOREPATH_LEGAL_RELEASE_READY'
+    ].filter(Boolean);
+    console.log('[KPN 점검] 설정 누락 또는 미승인:',missing.join(', ')||'없음',
+      '| 실청구 차단 | 환경변수 허용값:',config.liveAllowed,
+      '| 계정 인증과 PG 연결은 별도 확인');
   }
   function demoEnabled(req) {
     return process.env.NODE_ENV !== 'production' && pgMode !== 'portone' &&
       process.env.SCOREPATH_DISABLE_LOCAL_PAYMENT_DEMO !== 'true' && isLoopback(req);
   }
-  function provider(req) { return realConfigured ? 'portone' : demoEnabled(req) ? 'demo' : 'disabled'; }
+  function provider(req) { return demoEnabled(req) ? 'demo' : 'disabled'; }
   function emptyLedger() { return { version: 1, users: {}, payments: {}, refundRequests: [] }; }
   function load() {
     if (neonStore) return neonStore.readLedger();
@@ -105,6 +133,9 @@ export function installCommerce(app, { dataDir, requireAuth, readDb, writeDb, bc
     return Buffer.concat([cipher.update(Buffer.from(c,'hex')), cipher.final()]).toString('utf8');
   }
   async function portone(url, {method='GET', body=null}={}) {
+    if(method!=='GET' && !(method==='DELETE' && url==='/payment-schedules') &&
+       !(method==='POST' && /^\/payments\/[a-zA-Z0-9_-]+\/cancel$/.test(url)))
+      throw new Error('사전 점검 빌드에서 청구와 갱신 예약을 차단했습니다.');
     const response = await fetch('https://api.portone.io' + url, {
       method, headers: {'Authorization':'PortOne ' + config.apiSecret, ...(body ? {'Content-Type':'application/json'} : {})},
       ...(body ? {body:JSON.stringify(body)} : {}), signal: AbortSignal.timeout(15000)
@@ -147,12 +178,14 @@ export function installCommerce(app, { dataDir, requireAuth, readDb, writeDb, bc
   };
   const publicStatus = (ledger, userId, req) => {
     const sub=stateOf(ledger,userId);
-    const mode=provider(req);
+    const channelMode=provider(req);
+    const mode=channelMode==='portone' && purchaseBlocks(req.currentUser).length ? 'disabled' : channelMode;
     const actualPaid=!!(sub && sub.verified && sub.provider === 'portone' && !sub.refunded && Date.parse(sub.periodEnd) > Date.now());
     const freeBeta = !actualPaid ? betaGrantOf(ledger,userId) : null;
     return {
       mode, price:PRICE, policyVersion:POLICY_VERSION,
-      realPaymentReady: mode === 'portone',
+      realPaymentReady: mode === 'portone' && purchaseBlocks(req.currentUser).length===0,
+      purchaseBlocks: ['PRECHARGE_ONLY'], preflightUrl:'/scorepath-preflight.html',
       storeId: mode === 'portone' ? config.storeId : '',
       channelKey: mode === 'portone' ? config.channelKey : '',
       betaAccess:!!freeBeta,
@@ -187,21 +220,38 @@ export function installCommerce(app, { dataDir, requireAuth, readDb, writeDb, bc
   });
   async function renewSchedule(ledger, userId, sub) {
     if (sub.provider !== 'portone' || !sub.autoRenew || !sub.billingKeyCipher) return;
-    const paymentId=uid('sp-renew-');
+    if(sub.provider==='portone') throw Error('사전 점검 빌드에서는 예약할 수 없습니다.');
+    const paymentId=uid('spr');
     const billingKey=dec(sub.billingKeyCipher);
     const p = {paymentId, userId,amount:PRICE,status:'SCHEDULED',provider:'portone',createdAt:iso(),renewal:true};
     ledger.payments[paymentId]=p; save(ledger);
     const response=await portone('/payments/'+encodeURIComponent(paymentId)+'/schedule',{
-      method:'POST', body:{payment:{billingKey,orderName:'ScorePath 월간 구독 갱신', customer:{id:userId}, amount:{total:PRICE},currency:'KRW'},timeToPay:sub.periodEnd}
+      method:'POST', body:{payment:{billingKey,orderName:'ScorePath 30일 구독 갱신', customer:{id:userId}, amount:{total:PRICE},currency:'KRW'},timeToPay:sub.periodEnd}
     });
     sub.nextPaymentId=paymentId;
     sub.nextScheduleId=response.schedule?.id || null;
     save(ledger);
   }
-  async function verifyAndApply(ledger, paymentId) {
-    const existing=ledger.payments[paymentId]; if(!existing) return false;
+  // Concurrent webhook, sync and checkout in this Node process share a single operation.
+  const verifying=new Map();
+  function verifyAndApply(_ledger, paymentId) {
+    if(verifying.has(paymentId)) return verifying.get(paymentId);
+    const op=Promise.resolve().then(()=>applyPaymentOnce(load(),paymentId))
+      .finally(()=>verifying.delete(paymentId));
+    verifying.set(paymentId,op);
+    return op;
+  }
+  async function applyPaymentOnce(ledger, paymentId) {
+    let existing=ledger.payments[paymentId]; if(!existing || existing.provider!=='portone' || !['PENDING','SCHEDULED','PAID'].includes(existing.status)) return false;
     if (existing.status==='PAID') return true;
     const result=await portone('/payments/'+encodeURIComponent(paymentId));
+    ledger=load();
+    existing=ledger.payments[paymentId];
+    if(!existing || existing.provider!=='portone') return false;
+    if(existing.status==='PAID') return true;
+    if(!['PENDING','SCHEDULED'].includes(existing.status)) return false;
+    const owner=stateOf(ledger,existing.userId);
+    if(!owner || owner.provider!=='portone' || (existing.renewal ? owner.nextPaymentId : owner.pendingPaymentId)!==paymentId) return false;
     if(!paidStatus(result)) {
       if (['FAILED','CANCELLED'].includes(result.status)) {
         existing.status=result.status;
@@ -220,7 +270,7 @@ export function installCommerce(app, { dataDir, requireAuth, readDb, writeDb, bc
     if(existing.renewal && sub.nextPaymentId!==paymentId) return false;
     existing.status='PAID'; existing.paidAt=result.paidAt || iso();
     sub.verified=true; sub.periodStart=iso();
-    sub.periodEnd=existing.renewal ? nextMonth(sub.periodEnd) : nextMonth(iso());
+    sub.periodEnd=existing.renewal ? next30Days(sub.periodEnd) : next30Days(iso());
     sub.pendingPaymentId=null;
     sub.nextPaymentId=null; sub.nextScheduleId=null;
     save(ledger); syncPlan(sub,existing.userId);
@@ -230,17 +280,23 @@ export function installCommerce(app, { dataDir, requireAuth, readDb, writeDb, bc
     return true;
   }
   app.post('/api/scorepath-commerce/subscribe', requireAuth, async(req,res)=>{
+    if(!demoEnabled(req))return res.status(403).json({error:'사전 점검 중입니다. 새 결제를 받지 않습니다.'});
     const userId=req.currentUser.id; if(activeOps.has(userId)) return res.status(409).json({error:'다른 결제 요청을 처리 중입니다.'});
     activeOps.add(userId);
     try {
       const mode=provider(req); if(mode==='disabled') return res.status(403).json({error:'PG 계약/설정이 완료되지 않아 결제가 비활성화되어 있습니다.'});
+      // Fail closed for live charges. Email proof and lawful minor/adult purchase verification
+      // are not implemented by the current application. Do NOT accept a client-supplied boolean.
+      if (mode==='portone' && purchaseBlocks(req.currentUser).length) {
+        return res.status(403).json({error:'이메일 소유 확인 및 법정대리인 동의·구매자격 검증이 완료되지 않아 유료결제가 차단되어 있습니다.'});
+      }
       if (req.body?.agreedPolicyVersion!==POLICY_VERSION || req.body?.confirmedAutoRenew!==true)
         return res.status(400).json({error:'이용약관·정기결제·환불 안내를 확인하고 동의해 주세요.'});
       const ledger=load(); let sub=stateOf(ledger,userId);
       if(sub && sub.verified && !sub.refunded && Date.parse(sub.periodEnd)>Date.now())
         return res.status(409).json({error:'현재 이용 중인 유료 구독이 있습니다.'});
       if(sub?.pendingPaymentId) return res.status(409).json({error:'처리 중인 결제가 있습니다. 결제 내역에서 확인·동기화를 해주세요.'});
-      const paymentId=uid('sp-first-');
+      const paymentId=uid('spf');
       const payment={paymentId,userId,amount:PRICE,status:'PENDING',provider:mode,createdAt:iso(),renewal:false};
       ledger.payments[paymentId]=payment;
       sub={verified:false,refunded:false,autoRenew:true,provider:mode,periodStart:null,periodEnd:null,billingKeyCipher:null,pendingPaymentId:paymentId, nextPaymentId:null,nextScheduleId:null};
@@ -248,7 +304,7 @@ export function installCommerce(app, { dataDir, requireAuth, readDb, writeDb, bc
       if (mode==='demo') {
         // Only a localhost, non-production no-money simulation (explicitly marked in UI).
         payment.status='PAID';payment.paidAt=iso();
-        sub.verified=true;sub.periodStart=iso();sub.periodEnd=nextMonth(iso());sub.pendingPaymentId=null;
+        sub.verified=true;sub.periodStart=iso();sub.periodEnd=next30Days(iso());sub.pendingPaymentId=null;
         save(ledger);syncPlan(sub,userId);
         return res.json({ok:true,mode,paidAmount:0,displayAmount:PRICE,paymentId,note:'모의 결제: 실제 청구 0원'});
       }
@@ -259,7 +315,7 @@ export function installCommerce(app, { dataDir, requireAuth, readDb, writeDb, bc
       }
       sub.billingKeyCipher=enc(billingKey);
       save(ledger);
-      await portone('/payments/'+encodeURIComponent(paymentId)+'/billing-key',{method:'POST',body:{billingKey,orderName:'ScorePath 월간 정기결제',customer:{id:userId},amount:{total:PRICE},currency:'KRW'}});
+      await portone('/payments/'+encodeURIComponent(paymentId)+'/billing-key',{method:'POST',body:{billingKey,orderName:'ScorePath 30일 정기결제',customer:{id:userId},amount:{total:PRICE},currency:'KRW'}});
       const confirmed=await verifyAndApply(load(),paymentId);
       if(!confirmed) return res.status(409).json({error:'PG 결제 완료가 아직 확인되지 않았습니다. 결제 동기화로 다시 확인해 주세요.',paymentId});
       return res.json({ok:true,mode,paidAmount:PRICE,displayAmount:PRICE,paymentId});
@@ -365,6 +421,7 @@ export function installCommerce(app, { dataDir, requireAuth, readDb, writeDb, bc
       const otherKeys=new Set(db.users.filter(u=>u.id!==user.id).flatMap(u=>[...(u.notes||[]),...(u.solvedNotes||[]),...(u.trashNotes||[])].map(n=>n.problemImageKey)));
       db.users=db.users.filter(u=>u.id!==user.id);writeDb(db);
       // Billing/transaction records retained for mandatory transaction evidence, but no name/email.
+      await cleanPrecheck(user.id).catch(()=>console.warn('[KPN] 탈퇴 계정 검토 데이터 정리 필요'));
       if(sub){sub.deletedAt=iso();sub.autoRenew=false;sub.billingKeyCipher=null;save(ledger);}
       const failures=[];
       for(const key of unique){if(otherKeys.has(key))continue;
@@ -379,6 +436,7 @@ export function installCommerce(app, { dataDir, requireAuth, readDb, writeDb, bc
       req.session.destroy(()=>res.json({ok:true,message:failures.length?'계정 삭제 완료. 일부 사진은 운영자가 추가 삭제 예정입니다.':'계정과 학습 기록을 삭제했습니다.'}));
     }catch(e){return msgErr(res,e);}
   });
-  console.log('[ScorePath commerce] 결제 모드:',realConfigured?'portone('+config.pgEnv+')': '로컬 데모 가능 / 실제 결제 비활성');
+  mountPrecheck(app,requireAuth,config,POLICY_VERSION,PRICE);
+  console.log('[ScorePath commerce] 사전 점검 전용 / 새 청구 및 예약 차단');
   return {validPaid, ensurePaidAccess};
 }

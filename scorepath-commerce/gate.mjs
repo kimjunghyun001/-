@@ -1,0 +1,162 @@
+// ScorePath, pre-charge build. Separate table: no change to existing users or paid plans.
+import {randomUUID,createHash,timingSafeEqual,randomBytes} from 'node:crypto';
+import {pathToFileURL} from 'node:url';
+const hash=(...x)=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+const fail=(message,status=400)=>{throw Object.assign(new Error(message),{safe:true,status})};
+const minutes=n=>60000*n;
+const emailOf=s=>String(s||'').trim().toLowerCase();
+const table='scorepath_precheck_v1';
+let opening;
+async function connect(){
+ if(!process.env.DATABASE_URL) fail('Neon 연결 설정이 필요합니다.',503);
+ const {default:pg}=await import('pg');
+ const pool=new pg.Pool({connectionString:process.env.DATABASE_URL,max:3,connectionTimeoutMillis:8000,statement_timeout:12000,allowExitOnIdle:true});
+ pool.on('error',()=>console.warn('[KPN] DB 연결 재확인 필요'));
+ try{await pool.query('CREATE TABLE IF NOT EXISTS '+table+' (uid text PRIMARY KEY, state jsonb NOT NULL, touched timestamptz NOT NULL DEFAULT now())');return pool}
+ catch(e){await pool.end();throw e}
+}
+async function db(){return opening??=connect().catch(e=>{opening=null;throw e})}
+async function mutate(id,fn){
+ const c=await (await db()).connect();
+ try{
+  await c.query('BEGIN');
+  await c.query('INSERT INTO '+table+' (uid,state) VALUES ($1,$2) ON CONFLICT DO NOTHING',[id,{}]);
+  const {rows}=await c.query('SELECT state FROM '+table+' WHERE uid=$1 FOR UPDATE',[id]);
+  const s=rows[0].state;
+  const result=fn(s);
+  await c.query('UPDATE '+table+' SET state=$2,touched=now() WHERE uid=$1',[id,s]);
+  await c.query('COMMIT');return result;
+ }catch(e){await c.query('ROLLBACK').catch(()=>{});throw e}finally{c.release()}
+}
+export async function clean(id){
+ if(process.env.DATABASE_URL) await (await db()).query('DELETE FROM '+table+' WHERE uid=$1',[String(id)]);
+}
+const ref=()=>randomBytes(12).toString('hex');
+function bind(s,u){
+ const email=emailOf(u.email);
+ if(!u.id||!/^\S+@[^\s@]+\.[^\s@]+$/.test(email)||/[\r\n,;<> ]/.test(email)||email.length>254)fail('가입 이메일을 확인해 주세요.');
+ const fingerprint=hash(String(u.id),email);
+ if(s.owner!==fingerprint){for(const k of Object.keys(s))delete s[k];s.owner=fingerprint;s.ref=ref()}
+}
+function generate(s,now){
+ if(now-(s.sent||0)<60000)fail('1분 후 다시 요청하세요.',429);
+ if(!s.window||now-s.window>=minutes(60)){s.window=now;s.count=0}
+ if(s.count>=5)fail('시간당 5회로 제한됩니다.',429);
+ s.count++;s.sent=now;
+ const code=randomBytes(12).toString('hex');
+ s.otp={digest:hash(s.owner,code),until:now+minutes(10),left:5};
+ return code
+}
+function check(s,input,now){
+ const v=s.otp;
+ if(!v||v.until<=now||v.left<=0) return false;
+ v.left--;
+ const got=hash(s.owner,String(input||'').trim().toLowerCase());
+ if(!timingSafeEqual(Buffer.from(got),Buffer.from(v.digest)))return false;
+ delete s.otp;s.verified=now;return true
+}
+function review(s,decision,evidence){
+ if(!s.verified||!s.request||!['adult','guardian','reject','revoke'].includes(decision))fail('인증과 검토 요청을 먼저 확인하세요.');
+ if(!/^[a-zA-Z0-9_-]{5,64}$/.test(evidence))fail('개인정보가 없는 내부 기록번호를 입력하세요.');
+ if(decision==='revoke'?!s.approved:s.review!=='pending') fail('현재 검토 상태와 맞지 않습니다.');
+ s.review=decision;s.approved=['adult','guardian'].includes(decision);s.reviewTime=Date.now();
+ s.audit=[...(s.audit||[]),{decision,evidence,at:s.reviewTime,request:s.request}].slice(-20);
+ delete s.issue;delete s.checked;delete s.consent;
+}
+async function send(email,code){
+ const r=await fetch('https://api.resend.com/emails',{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
+ headers:{Authorization:'Bearer '+process.env.RESEND_API_KEY,'Content-Type':'application/json'},
+ body:JSON.stringify({from:process.env.SCOREPATH_MAIL_FROM,to:[email],subject:'스코어패스 이메일 확인',text:'인증코드를 스코어패스에 붙여 넣으세요. 10분 동안 한 번만 사용할 수 있습니다. 본인이 요청하지 않았다면 무시하세요.\n\n'+code})});
+ if(!r.ok)fail('메일 발송 실패. 발신 주소와 메일 설정을 확인하세요.',503);
+}
+function verifyKey(b,s,key,c,now){
+ const i=s.issue, ch=b?.channels?.[0];
+ if(!s.approved||!i||i.until<=now||b?.status!=='ISSUED'||b.billingKey!==key||b.storeId!==c.storeId||
+    b.issueId!==i.issueId||b.customer?.id!==i.customerId||b.channels?.length!==1||
+    ch?.key!==c.channel||ch.pgProvider!=='KPN'||ch.type!=='TEST') fail('테스트 상점, 고객, 채널 또는 요청이 일치하지 않습니다.',409);
+ s.checked={at:now,issue:i.issueId,channel:hash(c.storeId,c.channel)};delete s.issue;
+}
+export function mount(app,auth,config,policy,price,change=mutate){
+ const path='/api/scorepath-commerce/preflight';
+ const channel=String(process.env.PORTONE_KPN_TEST_CHANNEL_KEY||'').trim();
+ const c={channel,storeId:config.storeId};
+ const ready=!!(config.storeId&&config.apiSecret&&config.channelKey&&channel.startsWith('channel-key-')&&channel!==config.channelKey&&process.env.SCOREPATH_ENABLE_KPN_TEST==='true');
+ const auto=!!(process.env.RESEND_API_KEY&&process.env.SCOREPATH_MAIL_FROM);
+ const route=(name,fn)=>app[name?'post':'get'](path+name,auth,async(req,res)=>{
+  try{
+   if(name&&(!req.is('application/json')||req.get('x-scorepath-check')!=='1'))fail('잘못된 요청입니다.',403);
+   const u=req.currentUser;
+   const update=f=>change(String(u.id),s=>{bind(s,u);return f(s,Date.now())});
+   const response=await fn(update,req.body||{},u);
+   if(response?.invalid)fail('코드가 일치하지 않거나 만료됐습니다.');
+   res.json(response);
+  }catch(e){if(!e.safe)console.warn('[KPN 점검]',String(e.code||'CONFIG_OR_NETWORK').slice(0,30));res.status(e.safe?e.status:503).json({error:e.safe?e.message:'연결 또는 설정을 확인한 뒤 다시 시도하세요.'})}
+ });
+ route('',update=>update((s,t)=>({chargeEnabled:false,price,policy,ref:s.ref,mail:auto,verified:!!s.verified,review:s.review||'none',approved:s.approved===true,
+  consent:!!(s.consent?.policy===policy&&s.consent.until>t),testAvailable:ready,
+  checked:!!(s.checked&&s.checked.channel===hash(c.storeId,c.channel)),support:config.supportEmail||''})));
+ route('/send',async(update,body,u)=>{
+  if(!auto)fail('수동 이메일 확인 모드입니다.');
+  const code=await update((s,t)=>{if(s.verified)fail('이미 확인했습니다.');return generate(s,t)});
+  await send(emailOf(u.email),code);return {ok:true}
+ });
+ route('/verify',(update,b)=>update((s,t)=>check(s,b.code,t)?{ok:true}:{invalid:true}));
+ route('/review',update=>update((s,t)=>{
+  if(!s.verified||s.approved)fail('인증 상태를 확인하세요.');
+  if(s.review!=='pending'){s.request=ref();s.review='pending';s.requestTime=t}
+  return {ok:true}
+ }));
+ route('/agree',(update,b)=>update((s,t)=>{
+  if(!s.verified||!s.approved||b.policy!==policy||b.confirmed!==true||b.price!==price)fail('검토 결과와 30일 이용 조건을 확인하세요.',403);
+  s.consent={policy,price,at:t,until:t+minutes(30),testOnly:true};return {ok:true}
+ }));
+ route('/start',(update,b)=>update((s,t)=>{
+  if(!ready||!s.approved||!s.verified||s.consent?.policy!==policy||s.consent.until<=t)fail('테스트 채널 설정과 확인 절차가 필요합니다.',403);
+  const fullName=String(b.fullName||'').trim();
+  if(!fullName||fullName.length>100||/[\x00-\x1f]/.test(fullName))fail('구매자 이름을 확인하세요.');
+  if(s.issue&&s.issue.until>t)fail('진행 중인 테스트가 있습니다. 취소 후 다시 시작하세요.',409);
+  const issueId='sp'+randomUUID().replaceAll('-',''),customerId='sp'+hash(s.owner,s.ref).slice(0,23);
+  s.issue={issueId,customerId,until:Math.min(t+minutes(10),s.consent.until)};
+  return {storeId:c.storeId,channelKey:channel,issueId,issueName:'스코어패스 카드 등록 테스트',billingKeyMethod:'CARD',customer:{customerId,fullName}}
+ }));
+ route('/finish',async(update,b)=>{
+  const key=String(b.billingKey||'');
+  if(!ready||!/^billing-key-[\w-]{1,230}$/.test(key))fail('발급 응답을 확인하세요.');
+  const iid=await update((s,t)=>{
+   if(!s.issue||s.issue.until<=t||!s.approved||s.issue.issueId!==b.issueId||s.issue.busy)fail('유효한 카드 등록 요청이 없습니다.',409);
+   s.issue.busy=true;return s.issue.issueId
+  });
+  try{
+   const r=await fetch('https://api.portone.io/billing-keys/'+encodeURIComponent(key)+'?storeId='+encodeURIComponent(c.storeId),{method:'GET',headers:{Authorization:'PortOne '+config.apiSecret},redirect:'error',signal:AbortSignal.timeout(10000)});
+   if(!r.ok)fail('포트원 발급 내역 조회 실패',502);
+   const result=await r.json();
+   return await update((s,t)=>{if(s.issue?.issueId!==iid)fail('만료된 요청입니다.');verifyKey(result,s,key,c,t);return {ok:true,charged:0}})
+  }finally{await update(s=>{if(s.issue?.issueId===iid)delete s.issue})}
+ });
+ route('/reset',update=>update(s=>{delete s.issue;delete s.consent;delete s.checked;return {ok:true}}));
+}
+export const testHelpers={check,generate,review,verifyKey,bind};
+async function operator(){
+ const {createInterface}=await import('node:readline/promises');
+ const io=createInterface({input:process.stdin,output:process.stdout});
+ try{
+  const op=process.argv[2];
+  if(!['mail','review','revoke'].includes(op))fail('사용법: node scorepath-commerce/gate.mjs mail 또는 review 또는 revoke');
+  const ticket=(await io.question('사용자 화면의 접수번호: ')).trim();
+  if(!/^[a-f0-9]{24}$/.test(ticket))fail('접수번호 형식 오류');
+  const email=emailOf(await io.question('가입 이메일: '));
+  const {rows}=await (await db()).query("SELECT uid,state FROM "+table+" WHERE state->>'ref'=$1",[ticket]);
+  if(rows.length!==1||rows[0].state.owner!==hash(rows[0].uid,email))fail('가입 이메일과 접수번호를 확인하세요.');
+  const {uid,state}=rows[0];
+  const guarded=f=>mutate(uid,s=>{if(s.owner!==state.owner||s.ref!==ticket||s.request!==state.request)fail('상태가 변경됐습니다.');return f(s)});
+  if(op==='mail'){
+   const code=await guarded(s=>{if(s.verified)fail('이미 인증됨');return generate(s,Date.now())});
+   console.log('가입 이메일 '+email+'로만 직접 발송하세요. 채팅으로 전달 금지.\n스코어패스 이메일 확인 코드 (10분 유효)\n'+code);return
+  }
+  const kind=op==='revoke'?'revoke':(await io.question('외부 확인 완료 유형 adult 또는 guardian, 거절은 reject: ')).trim();
+  const evidence=(await io.question('개인정보가 없는 증빙 관리번호: ')).trim();
+  if(await io.question('실제 확인 기록과 대조했으면 CONFIRM 입력: ')!=='CONFIRM')fail('중단');
+  await guarded(s=>review(s,kind,evidence));console.log('검토 기록 저장 완료. 결제 없음.');
+ }finally{io.close();if(opening)await (await opening).end()}
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)operator().catch(e=>{console.error(e.safe?e.message:'DB 연결 설정 및 pg 설치 여부를 확인하세요.');process.exitCode=1});
