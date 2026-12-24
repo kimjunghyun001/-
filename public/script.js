@@ -15894,7 +15894,7 @@ function showRegisterTab() {
     showAuthMessage("");
 }
 
-// SP_INLINE_EMAIL_V1
+// SP_JOIN6_LOGIN
 async function spInlineEmailV1(data,phase){
     const card=$("authCard"), shell=$("appShell");
     const key="sp-email-pending-v1";
@@ -15935,7 +15935,7 @@ async function spInlineEmailV1(data,phase){
       <p data-tip style="margin:0 0 14px"></p>
       <form novalidate>
         <label for="spInlineOtpV1">인증코드</label>
-        <input type="text" id="spInlineOtpV1" autocomplete="one-time-code" spellcheck="false" autocapitalize="none" maxlength="64" placeholder="24자리 코드 붙여넣기" style="display:block;width:100%;box-sizing:border-box;margin:6px 0;font:16px monospace;padding:12px;border:1px solid #a4b6d2;border-radius:10px">
+        <input type="text" id="spInlineOtpV1" autocomplete="one-time-code" spellcheck="false" autocapitalize="none" maxlength="6" inputmode="numeric" placeholder="숫자 6자리" style="display:block;width:100%;box-sizing:border-box;margin:6px 0;font:16px monospace;padding:12px;border:1px solid #a4b6d2;border-radius:10px">
         <small>발급 후 10분 동안 유효해요. 메일이 안 보이면 스팸함도 확인하세요.</small>
         <p role="status" aria-live="polite" data-note style="font-weight:600;min-height:1.5em;margin:8px 0"></p>
         <button type="submit" class="primary-btn" style="width:100%">인증하고 시작하기</button>
@@ -15972,7 +15972,7 @@ async function spInlineEmailV1(data,phase){
         async function action(send){
             if(busy||(send&&Date.now()<until))return;
             const code=otp.value.trim().toLowerCase();
-            if(!send&&!/^[a-f0-9]{24}$/.test(code)){note("메일의 24자리 코드를 붙여 넣어 주세요.",true);otp.focus();return}
+            if(!send&&!/^[0-9]{6}$/.test(code)){note("메일의 6자리 숫자를 입력해 주세요.",true);otp.focus();return}
             if(!send&&code===info?.ref){note("접수번호 대신 메일의 인증코드를 입력하세요.",true);return}
             busy=true;tick();note(send?"발송 요청 중…":"코드 확인 중…");
             try{
@@ -15988,28 +15988,67 @@ async function spInlineEmailV1(data,phase){
     });
 }
 
-// SP_GMAIL_R1
-async function register() {
+// SP_JOIN6
+let spJoining=false,spTicket="",spRecipient="",spUntil=0,spTick;
+function spJoinDraw(){
+    const left=Math.ceil((spUntil-Date.now())/1000);
+    $("spJoinBox").hidden=!spTicket;
+    $("registerBtn").textContent=spJoining?"처리 중…":spTicket?"인증하고 가입하기":"인증번호 받기";
+    $("spAgain").textContent=left>0?left+"초 후 다시 받기":"인증번호 다시 받기";
+    $("spAgain").disabled=spJoining||left>0;
+    for(const id of ["registerBtn","registerName","registerEmail","registerPassword","registerAge14Confirmed","spJoinCode","showLoginTab","showRegisterTab"])$(id).disabled=spJoining;
+    if(left<=0)clearInterval(spTick);
+}
+function spJoinReset(){
+    spTicket=spRecipient=$("spJoinCode").value="";
+    spUntil=0;spJoinDraw();
+}
+function spJoinInit(){
+    $("registerEmail").addEventListener("input",()=>{if(!spJoining&&spTicket)spJoinReset()});
+    $("spAgain").onclick=()=>register(true);
+    const otp=$("spJoinCode");
+    otp.oninput=()=>{otp.value=otp.value.replace(/[^0-9]/g,"").slice(0,6)};
+    otp.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();register()}};
+    spJoinReset();
+}
+async function register(resend=false) {
+    if(spJoining)return;
+    const name=$("registerName").value.trim(),email=$("registerEmail").value.trim().toLowerCase();
+    const password=$("registerPassword").value,age14Confirmed=$("registerAge14Confirmed").checked;
+    if(email!==spRecipient)spJoinReset();
+    const sending=!spTicket||resend===true;
+    if(sending&&spUntil>Date.now())return;
     try {
-        const data = await api("/api/auth/register", "POST", {
-            name: $("registerName").value,
-            email: $("registerEmail").value,
-            password: $("registerPassword").value,
-                    age14Confirmed: $("registerAge14Confirmed")?.checked === true
-        });
-
-        await spInlineEmailV1(data,"signup");
-        $("authCard").hidden = true;
-        $("appShell").hidden = false;
-
+        if(!name||!email||!$("registerEmail").checkValidity())throw Error("이름과 이메일 주소를 확인해 주세요.");
+        if(password.trim().length<8||new TextEncoder().encode(password.trim()).length>72)throw Error("비밀번호는 8자 이상, 72바이트 이하로 입력해 주세요.");
+        if(!age14Confirmed)throw Error("가입 조건과 개인정보 안내를 확인해 주세요.");
+        const code=$("spJoinCode").value;
+        if(!sending&&!/^[0-9]{6}$/.test(code))throw Error("이메일로 받은 숫자 6자리를 입력해 주세요.");
+        spJoining=true;spJoinDraw();
+        if(sending){
+            const result=await api("/api/auth/signup-code","POST",{email,age14Confirmed});
+            if(!result.ticket)throw Error("인증 요청을 확인할 수 없습니다.");
+            spTicket=result.ticket;spRecipient=email;spUntil=Date.now()+60000;
+            $("spJoinCode").value="";
+            clearInterval(spTick);spTick=setInterval(spJoinDraw,1000);
+            showAuthMessage("인증번호를 보냈어요. 메일이 보이지 않으면 스팸함도 확인해 주세요.","green");
+            return;
+        }
+        const data=await api("/api/auth/register","POST",{name,email,password,age14Confirmed,ticket:spTicket,code});
+        if(!data.dashboard)throw Error("가입 결과를 확인할 수 없어요. 로그인을 시도해 주세요.");
+        $("registerPassword").value="";spJoinReset();
+        $("authCard").hidden=true;
+        $("appShell").hidden=false;
         clearInputs();
-        currentAnalysisState = null;
-        activeModeState = null;
-
+        currentAnalysisState=null;
+        activeModeState=null;
         renderDashboard(data.dashboard);
-        showMessage(data.message, "green");
-    } catch (error) {
-        showAuthMessage(error.message, "red");
+        showMessage(data.message,"green");
+    } catch(error){
+        showAuthMessage(error.message,"red");
+    } finally{
+        spJoining=false;spJoinDraw();
+        if(spTicket)$("spJoinCode").focus();
     }
 }
 
@@ -18331,6 +18370,7 @@ function applySectionStates() {
 document.addEventListener("DOMContentLoaded", () => {
     $("showLoginTab").addEventListener("click", showLoginTab);
     $("showRegisterTab").addEventListener("click", showRegisterTab);
+    spJoinInit();
     $("registerBtn").addEventListener("click", register);
     $("loginBtn").addEventListener("click", login);
     $("logoutBtn").addEventListener("click", logout);

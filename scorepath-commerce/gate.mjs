@@ -1,15 +1,34 @@
 // SP_GMAIL_R1
 import {enabled as gmailOn,sendCode} from './mail.mjs';
-export function spSignupMail(user){
- if(!gmailOn())return false;
- const u={id:user.id,email:user.email};
- setImmediate(async()=>{
-  try{
-   const code=await mutate(String(u.id),s=>{bind(s,u);if(!s.verified)return generate(s,Date.now())});
-   if(code)await sendCode(emailOf(u.email),code)
-  }catch{console.warn('[SP Mail] signup delivery failed')}
+// SP_JOIN6
+import {randomInt,createHmac} from 'node:crypto';
+function otpHash(s,code){
+ const secret=process.env.SP_MAIL_SECRET||process.env.SCOREPATH_BILLING_KEY_SECRET;
+ if(!secret&&process.env.NODE_ENV==='production')fail('메일 인증 설정을 확인해 주세요.',503);
+ return createHmac('sha256',secret||'local-test').update(JSON.stringify([s.owner,s.sent,code])).digest('hex')
+}
+function enqueueReview(s){
+ if(!s.verified||s.approved||s.review&&s.review!=='none')return;
+ s.request=ref();s.requestTime=Date.now();s.review='pending';s.approved=false
+}
+const signupKey=email=>'signup:'+hash(email);
+export async function spSignupSend(email){
+ if(!gmailOn())fail('인증 메일 설정을 확인해 주세요.',503);
+ const ticket=ref();
+ await (await db()).query("DELETE FROM "+table+" WHERE uid LIKE 'signup:%' AND touched < now()-interval '2 hours'");
+ const code=await mutate(signupKey(email),s=>{
+  s.owner=hash('signup',email,ticket);
+  return generate(s,Date.now())
  });
- return true
+ await send(email,code);
+ return {ticket}
+}
+export async function spSignupConsume(email,ticket,code){
+ if(!gmailOn()||typeof ticket!=='string'||!/^[a-f0-9]{24}$/.test(ticket)||typeof code!=='string'||!/^[0-9]{6}$/.test(code))return false;
+ return mutate(signupKey(email),s=>s.owner===hash('signup',email,ticket)&&check(s,code,Date.now()))
+}
+export async function spBindSignup(user){
+ await mutate(String(user.id),s=>{bind(s,user);s.verified=Date.now();enqueueReview(s)})
 }
 // ScorePath, pre-charge build. Separate table: no change to existing users or paid plans.
 import {randomUUID,createHash,timingSafeEqual,randomBytes} from 'node:crypto';
@@ -56,15 +75,15 @@ function generate(s,now){
  if(!s.window||now-s.window>=minutes(60)){s.window=now;s.count=0}
  if(s.count>=5)fail('시간당 5회로 제한됩니다.',429);
  s.count++;s.sent=now;
- const code=randomBytes(12).toString('hex');
- s.otp={digest:hash(s.owner,code),until:now+minutes(10),left:5};
+ const code=String(randomInt(1000000)).padStart(6,'0');
+ s.otp={digest:otpHash(s,code),until:now+minutes(10),left:5};
  return code
 }
 function check(s,input,now){
  const v=s.otp;
  if(!v||v.until<=now||v.left<=0) return false;
  v.left--;
- const got=hash(s.owner,String(input||'').trim().toLowerCase());
+ const got=otpHash(s,String(input||'').trim());
  if(!timingSafeEqual(Buffer.from(got),Buffer.from(v.digest)))return false;
  delete s.otp;s.verified=now;return true
 }
@@ -117,7 +136,7 @@ export function mount(app,auth,config,policy,price,change=mutate){
   const code=await update((s,t)=>{if(s.verified)fail('이미 확인했습니다.');return generate(s,t)});
   await send(emailOf(u.email),code);return {ok:true}
  });
- route('/verify',(update,b)=>update((s,t)=>check(s,b.code,t)?{ok:true}:{invalid:true}));
+ route('/verify',(update,b)=>update((s,t)=>check(s,b.code,t)?(enqueueReview(s),{ok:true}):{invalid:true}));
  route('/review',update=>update((s,t)=>{
   if(!s.verified||s.approved)fail('인증 상태를 확인하세요.');
   if(s.review!=='pending'){s.request=ref();s.review='pending';s.requestTime=t}

@@ -13990,6 +13990,23 @@ app.use(
     scorePathAuthRateLimitV01
 );
 
+// SP_JOIN6
+app.post("/api/auth/signup-code",scorePathAuthRateLimitV01,async(req,res)=>{
+    res.set("Cache-Control","no-store");
+    try {
+        if(!req.is("application/json")||req.body?.age14Confirmed!==true||typeof req.body.email!=="string")
+            return res.status(400).json({error:"가입 조건과 이메일을 확인해 주세요."});
+        const email=normalizeEmail(req.body.email);
+        if(email.length>254||!/^[^\s,;<>@]+@[^\s,;<>@]+\.[^\s,;<>@]+$/.test(email))
+            return res.status(400).json({error:"이메일 주소를 확인해 주세요."});
+        if(readDb(scorePathNeon?{email}:null).users.some(u=>normalizeEmail(u.email)===email))
+            return res.status(409).json({error:"이미 가입된 이메일입니다. 로그인해 주세요."});
+        return res.json(await spSignupSend(email))
+    }catch(e){
+        return res.status(e.safe?e.status:503).json({error:e.safe?e.message:"인증번호를 보낼 수 없어요. 잠시 후 다시 시도해 주세요."})
+    }
+});
+
 app.post("/api/auth/register", async (req, res) => {
     try {
         const { name, email, password } = req.body;
@@ -14026,9 +14043,13 @@ app.post("/api/auth/register", async (req, res) => {
             return res.status(409).json({ error: "이미 가입된 이메일입니다." });
         }
 
+        if(!req.is("application/json")||!await spSignupConsume(cleanEmail,req.body.ticket,req.body.code)){
+            return res.status(400).json({error:"인증번호가 틀렸거나 만료됐어요. 최근 번호를 확인하거나 다시 받아 주세요."});
+        }
         const passwordHash = await bcrypt.hash(cleanPassword, 10);
 
         const newUser = {
+            emailVerified: true,
             id: randomUUID(),
             name: cleanName,
             email: cleanEmail,
@@ -14044,6 +14065,7 @@ app.post("/api/auth/register", async (req, res) => {
             subjects: [...DEFAULT_SUBJECTS]
         };
 
+        await spBindSignup(newUser);
         db.users.push(newUser);
         writeDb(db);
 
@@ -14090,8 +14112,7 @@ app.post("/api/auth/register", async (req, res) => {
 
         return res.json({
             message: "회원가입이 완료되었습니다.",
-            dashboard: buildDashboard(newUser),
-            mailCheck: spSignupMail(newUser)
+            dashboard: buildDashboard(newUser)
         });
     } catch (error) {
         console.error(error);
@@ -23461,7 +23482,7 @@ app.post("/api/solved/restore", requireAuth, (req, res) => {
 // =====================================
 // SP_GMAIL_R1
 import {installMail as spMailSetup} from './scorepath-commerce/mail.mjs';
-import {spSignupMail} from './scorepath-commerce/gate.mjs';
+import {spSignupSend,spSignupConsume,spBindSignup} from './scorepath-commerce/gate.mjs';
 spMailSetup(app,id=>readDb({id}).users.find(u=>String(u.id)===id)?.email);
 spInstallLive(app,requireAuth,bcrypt,spPortOne.Webhook);
 installCommerce(app, {

@@ -126,7 +126,13 @@ html{scroll-padding-bottom:90px}
                 <input id="registerEmail" type="email" placeholder="이메일" />
                 <input id="registerPassword" type="password" minlength="8" autocomplete="new-password" placeholder="비밀번호 (8자 이상)" />
                 <label class="sp-join-age"><input id="registerAge14Confirmed" type="checkbox" style="width:auto;margin-right:7px;">만 14세 이상이며, <a href="/legal/privacy.html" target="_blank" rel="noopener">개인정보 안내</a>를 확인했습니다.</label>
-                <button id="registerBtn" class="primary-btn" type="button">회원가입</button>
+                <div id="spJoinBox" hidden style="margin:14px 0">
+                    <label for="spJoinCode">이메일 인증번호</label>
+                    <input id="spJoinCode" type="text" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="숫자 6자리" />
+                    <small>10분 안에 입력해 주세요. 5번 틀리면 새 번호가 필요해요.</small>
+                    <button id="spAgain" type="button" class="tab-btn">인증번호 다시 받기</button>
+                </div>
+                <button id="registerBtn" class="primary-btn" type="button">인증번호 받기</button>
             </div>
 
             <p id="authMessage" class="check-text"></p>
@@ -1417,7 +1423,7 @@ html{scroll-padding-bottom:90px}
 </div>
 
 
-<script src="script.js"></script>
+<script src="script.js?v=join6"></script>
 <script src="scorepath-commerce-ui.js"></script>
 
 

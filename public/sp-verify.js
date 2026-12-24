@@ -20,7 +20,7 @@
    el('mail').textContent=s.verified?'가입 이메일 확인 완료':s.mail?'아래 버튼을 누르면 가입한 이메일로 코드를 보내요.':'아래 고객지원으로 접수번호를 보내 인증코드를 요청해 주세요.';
    el('send').hidden=s.verified||!s.mail;
    el('entry').hidden=s.verified;
-   el('review').textContent=!s.verified?'이메일을 먼저 확인해 주세요.':done?'구매 자격 확인이 끝났어요. 결제 관리에서 이용권 판매 상태를 확인하세요.':pending?'검토 요청이 접수됐어요. 아래 고객지원으로 접수번호를 보내 확인 절차를 안내받으세요.':s.review==='none'?'운영자가 성인 여부 또는 필요한 법정대리인 동의 기록을 확인해요.':'이전 요청이 승인되지 않았어요. 고객지원에 문의하거나 다시 요청할 수 있어요.';
+   el('review').textContent=!s.verified?'이메일을 먼저 확인해 주세요.':done?'구매 자격 확인이 끝났어요. 결제 관리에서 이용권 판매 상태를 확인하세요.':pending?'구매 자격을 확인 중이에요. 추가 확인이 필요하면 고객지원으로 문의해 주세요.':s.review==='none'?'운영자가 성인 여부 또는 필요한 법정대리인 동의 기록을 확인해요.':'이전 요청이 승인되지 않았어요. 고객지원에 문의하거나 다시 요청할 수 있어요.';
    el('request').hidden=!s.verified||done||pending;
    el('back').hidden=!done;
    el('ref').textContent=s.ref;
@@ -49,7 +49,7 @@
  el('send').onclick=()=>run(async()=>{await api('/send',{});until=Date.now()+60000;countdown();return '발송을 요청했어요. 스팸함도 확인해 주세요.'});
  el('entry').onsubmit=e=>{e.preventDefault();run(async()=>{
    const code=el('otp').value.trim();
-   if(!/^[a-f0-9]{24}$/i.test(code))throw Error('이메일로 받은 24자리 인증코드를 붙여 넣어 주세요.');
+   if(!/^[0-9]{6}$/.test(code))throw Error('이메일로 받은 6자리 숫자를 입력해 주세요.');
    if(code.toLowerCase()===current.ref)throw Error('접수번호를 입력했어요. 이메일에 있는 인증코드를 사용해 주세요.');
    await api('/verify',{code});el('otp').value='';return '이메일을 확인했어요.'
  })};

@@ -30,7 +30,8 @@ function draw(s){
  $('hold').hidden=!(s.pending||s.uncertain||s.issue||!s.ready&&!s.active);
  $('discard').hidden=!s.issue;
  $('why').textContent=s.pending?'승인 결과 확인 전에는 결제를 다시 시도할 수 없습니다.':s.uncertain?'갱신 예약 상태 확인이 필요합니다. 고객지원에 문의하세요.':s.issue?card?'등록한 카드로 결제하거나 등록 절차를 종료하세요.':'미완료된 등록이 있습니다. 다시 시작하려면 등록을 종료하세요.':!s.approved?'이메일과 구매 자격을 먼저 확인하세요.':'현재 이 계정의 신규 결제는 열려 있지 않습니다.';
- $('gate').hidden=s.approved||s.active||!!s.pending;
+ if(s.reviewPending&&!s.approved&&!s.pending&&!s.active&&!s.issue&&!s.uncertain)$('why').textContent='구매 자격을 확인 중이에요. 확인이 끝나면 결제 상태를 다시 확인해 주세요.';
+ $('gate').hidden=s.reviewPending||s.approved||s.active||!!s.pending;
  $('stop').hidden=!(s.renew||s.uncertain);
  $('refund').hidden=!last||last.status!=='PAID'||!!last.refund||!!s.pending;
  $('refund').textContent=last?.pilot?'실결제 9,900원 전액 취소':'최근 결제 환불 신청';
