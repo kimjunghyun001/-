@@ -1,0 +1,25 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>스코어패스 | 구매 자격 확인</title>
+<script src="/sp-verify.js" defer></script>
+<style>
+*{box-sizing:border-box}body{background:#f4f6fb;color:#182840;max-width:590px;margin:auto;padding:22px 15px 75px;font:16px/1.58 system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}section,header{background:#fff;border-radius:18px;border:1px solid #d9e3f1;margin:14px 0;padding:22px}header{background:#142e52;color:white}header b{color:#7cebd8}a{color:#124caa}h1{font-size:28px;margin:9px 0}h2{font-size:19px;margin:0 0 10px}p{margin:8px 0}label{display:block;margin-top:14px}input[type=text]{padding:11px;border:1px solid #8fa5bf;border-radius:8px;font:inherit;width:100%}button{display:block;cursor:pointer;width:100%;background:#2159cf;color:white;border:none;border-radius:11px;padding:13px;font:inherit;font-weight:bold;margin:10px 0}[hidden]{display:none}button.alt{color:#204374;background:#e9f0fc}button:disabled{opacity:.6;cursor:wait}#notice{position:sticky;top:4px;z-index:3;background:#ffedc5;color:#642e00;padding:12px;border-radius:9px}#notice:empty{display:none}small{color:#566783}code{font-size:13px}
+</style></head><body>
+<a href="/sp-pay.html">← 결제 관리로 돌아가기</a>
+<header><b>ScorePath · 구매 준비</b><h1>이용권 신청 전 확인</h1>
+<p>이 페이지에서는 결제나 자동갱신이 시작되지 않아요.</p></header>
+<p id="notice" role="status"></p>
+<main id="panel" hidden>
+<section><h2>1. 가입 이메일 확인</h2>
+<p id="mail"></p>
+<form id="entry">
+<button type="button" id="send" class="alt" hidden>가입 이메일로 인증코드 받기</button>
+<label>이메일로 받은 인증코드<input id="otp" autocomplete="one-time-code" type="text" required maxlength="64" spellcheck="false" autocapitalize="none"></label>
+<small>발급 후 10분 동안 유효해요. 5번 틀리면 새 코드를 받아 주세요.</small>
+<button id="verify">이메일 확인</button></form></section>
+<section><h2>2. 구매 자격 확인</h2><p id="review"></p>
+<button type="button" id="request" hidden>구매 자격 검토 요청</button>
+<a id="back" hidden href="/sp-pay.html">결제 가능 여부 확인 →</a>
+<button type="button" class="alt" id="reload">상태 새로고침</button></section>
+<section><h2>고객지원</h2><p>접수번호 <code id="ref"></code></p>
+<p id="support"></p><p><small>가입한 이메일에서 접수번호만 보내 주세요. 신분증, 카드 정보, 인증코드는 첨부하지 마세요.</small></p>
+<a href="/legal/privacy.html">개인정보 처리방침</a> · <a href="/legal/subscription.html">구독 안내</a></section>
+</main></body></html>
