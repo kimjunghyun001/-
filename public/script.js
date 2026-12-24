@@ -15894,6 +15894,100 @@ function showRegisterTab() {
     showAuthMessage("");
 }
 
+// SP_INLINE_EMAIL_V1
+async function spInlineEmailV1(data,phase){
+    const card=$("authCard"), shell=$("appShell");
+    const key="sp-email-pending-v1";
+    const remember=value=>{try{if(value)sessionStorage.setItem(key,"1");else sessionStorage.removeItem(key)}catch{}};
+    if(phase==="resume"){try{if(!sessionStorage.getItem(key))return}catch{return}}
+    if(phase==="signup"&&!data.mailCheck)return;
+    if(!card||!shell||$("spEmailBoxV1"))return;
+    const email=String(data.dashboard?.user?.email||$(phase==="signup"?"registerEmail":"loginEmail")?.value||"").trim();
+    const ask=async(path="",body)=>{
+        const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),path?26000:8000);
+        try{
+            const r=await fetch("/api/scorepath-commerce/preflight"+path,{
+                method:body?"POST":"GET",cache:"no-store",credentials:"same-origin",
+                headers:{"Content-Type":"application/json","x-scorepath-check":"1"},
+                body:body?JSON.stringify(body):undefined,signal:ctl.signal});
+            const result=await r.json().catch(()=>null);
+            if(r.status===401)throw Error("로그인이 만료됐어요. 새로고침 후 다시 로그인해 주세요.");
+            if(!r.ok||!result)throw Error(result?.error||"응답을 확인하지 못했어요. 다시 시도해 주세요.");
+            return result;
+        }finally{clearTimeout(timer)}
+    };
+    const oldHidden=card.hidden,oldShell=shell.hidden,oldInert=card.inert;
+    card.inert=true;
+    let info;
+    try{info=await ask()}catch{info=null}
+    card.inert=oldInert;
+    if(info?.verified){remember(false);return}
+    if(info?.mail===false&&phase!=="signup"){remember(false);return}
+    if(!info&&phase==="login")return;
+    remember(true);
+    const box=document.createElement("div");
+    box.id="spEmailBoxV1";
+    box.innerHTML=`
+    <div style="margin:8px auto 12px;max-width:420px;line-height:1.55;word-break:keep-all">
+      <strong style="font-size:13px;color:#2654ca">스코어패스 계정</strong>
+      <h2 style="margin:6px 0">이메일 인증</h2>
+      <p data-address style="overflow-wrap:anywhere;margin:0 0 8px"></p>
+      <p data-tip style="margin:0 0 14px"></p>
+      <form novalidate>
+        <label for="spInlineOtpV1">인증코드</label>
+        <input type="text" id="spInlineOtpV1" autocomplete="one-time-code" spellcheck="false" autocapitalize="none" maxlength="64" placeholder="24자리 코드 붙여넣기" style="display:block;width:100%;box-sizing:border-box;margin:6px 0;font:16px monospace;padding:12px;border:1px solid #a4b6d2;border-radius:10px">
+        <small>발급 후 10분 동안 유효해요. 메일이 안 보이면 스팸함도 확인하세요.</small>
+        <p role="status" aria-live="polite" data-note style="font-weight:600;min-height:1.5em;margin:8px 0"></p>
+        <button type="submit" class="primary-btn" style="width:100%">인증하고 시작하기</button>
+      </form>
+      <button data-again type="button" style="width:100%;border:none;border-radius:10px;padding:12px;background:#eef3ff;color:#17479f;margin-top:8px">인증코드 받기</button>
+      <button data-skip type="button" style="width:100%;border:0;background:transparent;color:#495777;padding:12px">나중에 인증하기</button>
+    </div>`;
+    const q=s=>box.querySelector(s),otp=q("input"),submit=q("button"),again=q("[data-again]"),skip=q("[data-skip]");
+    q("[data-address]").textContent=phase==="resume"&&!data.dashboard?.user?.email?"가입한 이메일":email;
+    q("[data-tip]").textContent=phase==="signup"?"가입한 이메일로 발송을 요청했어요. 받은 코드를 여기에 입력하세요.":"받은 코드를 입력하거나 아래에서 새 코드를 요청하세요.";
+    const prior=Array.from(card.children,el=>[el,el.style.display,el.style.getPropertyPriority("display")]);
+    for(const [el] of prior)el.style.setProperty("display","none","important");
+    for(const id of ["loginPassword","registerPassword"])if($(id))$(id).value="";
+    shell.hidden=true;card.hidden=false;card.append(box);
+    let busy=false,until=phase==="signup"?Date.now()+60000:0;
+    function tick(){
+        const wait=Math.ceil((until-Date.now())/1000);
+        again.disabled=busy||wait>0;
+        again.textContent=wait>0?wait+"초 후 다시 받기":until?"인증코드 다시 받기":"인증코드 받기";
+        submit.disabled=skip.disabled=otp.disabled=busy;
+    }
+    tick();const timer=setInterval(tick,1000);
+    otp.focus();
+    await new Promise(resolve=>{
+        const done=ok=>{
+            clearInterval(timer);remember(false);otp.value="";box.remove();
+            for(const [el,d,p] of prior){if(d)el.style.setProperty("display",d,p);else el.style.removeProperty("display")}
+            card.hidden=oldHidden;shell.hidden=oldShell;
+            if(ok)data.message="이메일 인증이 완료됐어요.";
+            resolve()
+        };
+        skip.onclick=()=>{if(!busy)done(false)};
+        const note=(text,bad=false)=>{q("[data-note]").style.color=bad?"#a62622":"#185741";q("[data-note]").textContent=text};
+        async function action(send){
+            if(busy||(send&&Date.now()<until))return;
+            const code=otp.value.trim().toLowerCase();
+            if(!send&&!/^[a-f0-9]{24}$/.test(code)){note("메일의 24자리 코드를 붙여 넣어 주세요.",true);otp.focus();return}
+            if(!send&&code===info?.ref){note("접수번호 대신 메일의 인증코드를 입력하세요.",true);return}
+            busy=true;tick();note(send?"발송 요청 중…":"코드 확인 중…");
+            try{
+                const r=await ask(send?"/send":"/verify",send?{}:{code});
+                if(r.ok!==true)throw Error("응답을 확인하지 못했어요.");
+                if(!send){done(true);return}
+                until=Date.now()+60000;otp.value="";note("발송을 요청했어요. 가장 최근 메일의 코드를 사용하세요.");
+            }catch(e){note(e.name==="AbortError"?"응답이 지연돼요. 받은편지함을 먼저 확인하세요.":e.message,true)}
+            busy=false;tick();otp.focus();
+        }
+        q("form").onsubmit=e=>{e.preventDefault();return action(false)};
+        again.onclick=()=>action(true)
+    });
+}
+
 // SP_GMAIL_R1
 async function register() {
     try {
@@ -15904,6 +15998,7 @@ async function register() {
                     age14Confirmed: $("registerAge14Confirmed")?.checked === true
         });
 
+        await spInlineEmailV1(data,"signup");
         $("authCard").hidden = true;
         $("appShell").hidden = false;
 
@@ -15913,11 +16008,6 @@ async function register() {
 
         renderDashboard(data.dashboard);
         showMessage(data.message, "green");
-        if(data.mailCheck){
-            const a=document.createElement("a");
-            a.href="/sp-verify.html";a.textContent=" 가입 이메일 인증하기";
-            $("messageText").append(a);
-        }
     } catch (error) {
         showAuthMessage(error.message, "red");
     }
@@ -15938,6 +16028,7 @@ async function login() {
                 }
             );
 
+        await spInlineEmailV1(data,"login");
         $("authCard").hidden = true;
         $("appShell").hidden = false;
 
@@ -16343,6 +16434,7 @@ async function loadMe() {
         const data =
             await api("/api/auth/me");
 
+        await spInlineEmailV1(data,"resume");
         $("authCard").hidden = false;
         $("appShell").hidden = false;
 
