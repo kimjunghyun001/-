@@ -128,6 +128,9 @@ console.log(
 
 console.log("API KEY 확인:", apiKey ? "불러오기 성공" : "불러오기 실패");
 import session from "express-session";
+// SP_LIVE_9900_R1
+import {installLive as spInstallLive} from './scorepath-commerce/live.mjs';
+import * as spPortOne from '@portone/server-sdk';
 import { installCommerce } from "./scorepath-commerce/commerce.mjs";
 import sessionFileStoreFactory from "session-file-store";
 import { createNeonSyncBridge } from "./scorepath-neon-runtime/bridge.mjs";
@@ -892,6 +895,7 @@ app.use((req, res, next) => {
     }
     next();
 });
+app.use('/hooks/scorepath-v2',express.text({type:'application/json',limit:'512kb'}));
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true }));
 
@@ -13590,7 +13594,12 @@ function buildDashboard(user) {
     };
 }
 
-function requireAuth(req, res, next) {
+function requireAuth(req,res,next) {
+ const uid=req.session?.userId;
+ if(!uid||!app.locals.spLivePaid)return spAuthenticated(req,res,next,false);
+ app.locals.spLivePaid(uid).then(active=>spAuthenticated(req,res,next,active),()=>spAuthenticated(req,res,next,false)).catch(next);
+}
+function spAuthenticated(req, res, next, spActive) {
     const db = readDb(scorePathNeon ? { id: String(req.session?.userId || '__no_login__') } : null);
     const user = db.users.find((u) => u.id === req.session.userId);
 
@@ -13601,12 +13610,13 @@ function requireAuth(req, res, next) {
     ensureUserShape(user);
     // Prevent leftover beta/test premium flags from becoming real paid access.
     if ((process.env.NODE_ENV === 'production' || process.env.SCOREPATH_PAYMENT_MODE === 'portone') &&
-        user.plan !== 'free' &&
+        !spActive && user.plan !== 'free' &&
         (!app.locals.scorePathCommerceHasPaid || !app.locals.scorePathCommerceHasPaid(user.id))) {
         user.plan = 'free';
         writeDb(db);
     }
     req.db = db;
+    if(spActive)user.plan="premium9900";
     req.currentUser = user;
     next();
 }
@@ -23448,6 +23458,7 @@ app.post("/api/solved/restore", requireAuth, (req, res) => {
 // =====================================
 // ScorePath pre-PG: 결제/내역 API를 SPA 라우팅보다 먼저 등록
 // =====================================
+spInstallLive(app,requireAuth,bcrypt,spPortOne.Webhook);
 installCommerce(app, {
     dataDir, requireAuth, readDb, writeDb, bcrypt,
     r2Client, DeleteObjectCommand
