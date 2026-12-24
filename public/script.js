@@ -15894,6 +15894,7 @@ function showRegisterTab() {
     showAuthMessage("");
 }
 
+// SP_GMAIL_R1
 async function register() {
     try {
         const data = await api("/api/auth/register", "POST", {
@@ -15912,6 +15913,11 @@ async function register() {
 
         renderDashboard(data.dashboard);
         showMessage(data.message, "green");
+        if(data.mailCheck){
+            const a=document.createElement("a");
+            a.href="/sp-verify.html";a.textContent=" 가입 이메일 인증하기";
+            $("messageText").append(a);
+        }
     } catch (error) {
         showAuthMessage(error.message, "red");
     }

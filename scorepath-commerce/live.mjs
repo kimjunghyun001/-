@@ -1,3 +1,5 @@
+// SP_GMAIL_R1
+import {notice,wake} from './mail.mjs';
 // ScorePath live KPN. Keep secrets on the server. This module makes no payment on import.
 import {randomBytes,createHash,createCipheriv,createDecipheriv} from 'node:crypto';
 const price=9900, period=30*86400000, policy='sp-30d-9900-v1';
@@ -43,12 +45,13 @@ export function database(){
    const token=id();
    const row=await one("INSERT INTO sp_pay_v1(uid,token,until_at) VALUES ($1,$2,now()+interval '120 seconds') ON CONFLICT(uid) DO UPDATE SET token=$2,until_at=now()+interval '120 seconds' WHERE sp_pay_v1.until_at IS NULL OR sp_pay_v1.until_at<now() RETURNING state",[uid,token]);
    if(!row)fail('결제 상태 확인 중입니다. 잠시 후 다시 확인하세요.',503);
-   const save=async pid=>{
+   let savedMail=false;const save=async pid=>{
     if(!await one("UPDATE sp_pay_v1 SET state=$3,until_at=now()+interval '120 seconds' WHERE uid=$1 AND token=$2 AND until_at>now() RETURNING uid",[uid,token,row.state]))fail('처리 상태를 다시 확인하세요.',503);
+    if(row.state.mailEvents?.length)savedMail=true;
     if(pid)await one('INSERT INTO sp_pay_ids_v1(pid,uid) VALUES($1,$2)',[pid,uid])
    };
    try{return await fn(row.state,save)}
-   finally{await one('UPDATE sp_pay_v1 SET token=NULL,until_at=NULL WHERE uid=$1 AND token=$2',[uid,token])}
+   finally{if(savedMail)wake();await one('UPDATE sp_pay_v1 SET token=NULL,until_at=NULL WHERE uid=$1 AND token=$2',[uid,token])}
   }
  }
 }
@@ -121,7 +124,7 @@ export function engine(db,env=process.env,http=fetch){
     const r=await api('/payment-schedules','DELETE',{storeId:store,billingKey:k},'stop'+n.id);
     if(!r.revokedScheduleIds?.length)fail('예약 상태 불명. 포트원에서 예약 여부를 확인하세요.',502)
    }
-   s.stopped={...n,at:Date.now()};delete s.next
+   s.stopped={...n,at:Date.now()};notice(s,'stop',n.id,s.end||n.due);delete s.next
   }
   s.auto=false;delete s.cipher;await save()
  }
@@ -151,13 +154,13 @@ export function engine(db,env=process.env,http=fetch){
   if(r.status==='PAID'){
    if(p.status!=='PENDING')fail('이미 끝난 주문입니다.');
    p.paidAt=Date.parse(r.paidAt);p.status='PAID';s.last=pid;
-   s.end=(n?n.due:p.paidAt)+period;
+   s.end=(n?n.due:p.paidAt)+period;notice(s,'paid',pid,s.end);
    await save();
    if(s.auto)await schedule(uid,s,save);
    return
   }
   p.status=r.status;
-  if(r.status==='CANCELLED'){p.refund='DONE';p.cancelled=Date.now()}
+  if(r.status==='CANCELLED'){p.refund='DONE';p.cancelled=Date.now();notice(s,'refund',pid)}
   if(n||pid===s.last||s.first===pid&&s.orders.at(-1)===p){
    if(pid===s.last)s.end=0;
    s.auto=false;await save();await stop(uid,s,save)
@@ -172,7 +175,7 @@ export function engine(db,env=process.env,http=fetch){
    if(card.billingKey!==k||card.status!=='ISSUED'||card.storeId!==store||card.channels?.length!==1||!live(card.channels[0])||card.customer?.id!==cid(uid)||card.issueId!==intent.issue)fail('상점·카드 등록 내역이 일치하지 않아 결제를 중단했습니다.',403);
    const latest=await db.check(uid);
    if(!allowed(latest,u)||latest.request!==intent.review||intent.until<=Date.now())fail('승인 상태가 변경됐습니다.',403);
-   const pid=id();s.pending=s.first=pid;s.orders??=[];s.auto=mode==='public';
+   const pid=id();s.mailOwner=intent.owner;s.pending=s.first=pid;s.orders??=[];s.auto=mode==='public';
    if(s.auto)s.cipher=vault(key,uid,k);
    s.orders.push({id:pid,status:'PENDING',pilot:!s.auto,created:Date.now(),consent:intent});
    delete s.intent;await save(pid);

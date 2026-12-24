@@ -14090,7 +14090,8 @@ app.post("/api/auth/register", async (req, res) => {
 
         return res.json({
             message: "회원가입이 완료되었습니다.",
-            dashboard: buildDashboard(newUser)
+            dashboard: buildDashboard(newUser),
+            mailCheck: spSignupMail(newUser)
         });
     } catch (error) {
         console.error(error);
@@ -23458,6 +23459,10 @@ app.post("/api/solved/restore", requireAuth, (req, res) => {
 // =====================================
 // ScorePath pre-PG: 결제/내역 API를 SPA 라우팅보다 먼저 등록
 // =====================================
+// SP_GMAIL_R1
+import {installMail as spMailSetup} from './scorepath-commerce/mail.mjs';
+import {spSignupMail} from './scorepath-commerce/gate.mjs';
+spMailSetup(app,id=>readDb({id}).users.find(u=>String(u.id)===id)?.email);
 spInstallLive(app,requireAuth,bcrypt,spPortOne.Webhook);
 installCommerce(app, {
     dataDir, requireAuth, readDb, writeDb, bcrypt,

@@ -1,3 +1,16 @@
+// SP_GMAIL_R1
+import {enabled as gmailOn,sendCode} from './mail.mjs';
+export function spSignupMail(user){
+ if(!gmailOn())return false;
+ const u={id:user.id,email:user.email};
+ setImmediate(async()=>{
+  try{
+   const code=await mutate(String(u.id),s=>{bind(s,u);if(!s.verified)return generate(s,Date.now())});
+   if(code)await sendCode(emailOf(u.email),code)
+  }catch{console.warn('[SP Mail] signup delivery failed')}
+ });
+ return true
+}
 // ScorePath, pre-charge build. Separate table: no change to existing users or paid plans.
 import {randomUUID,createHash,timingSafeEqual,randomBytes} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
@@ -64,6 +77,10 @@ function review(s,decision,evidence){
  delete s.issue;delete s.checked;delete s.consent;
 }
 async function send(email,code){
+ if(gmailOn()){
+  try{return await sendCode(email,code)}
+  catch{fail('발송 한도 또는 연결을 확인해 주세요. 1분 후 다시 요청할 수 있어요.',503)}
+ }
  const r=await fetch('https://api.resend.com/emails',{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
  headers:{Authorization:'Bearer '+process.env.RESEND_API_KEY,'Content-Type':'application/json'},
  body:JSON.stringify({from:process.env.SCOREPATH_MAIL_FROM,to:[email],subject:'스코어패스 이메일 확인',text:'인증코드를 스코어패스에 붙여 넣으세요. 10분 동안 한 번만 사용할 수 있습니다. 본인이 요청하지 않았다면 무시하세요.\n\n'+code})});
@@ -81,7 +98,7 @@ export function mount(app,auth,config,policy,price,change=mutate){
  const channel=String(process.env.PORTONE_KPN_TEST_CHANNEL_KEY||'').trim();
  const c={channel,storeId:config.storeId};
  const ready=!!(config.storeId&&config.apiSecret&&config.channelKey&&channel.startsWith('channel-key-')&&channel!==config.channelKey&&process.env.SCOREPATH_ENABLE_KPN_TEST==='true');
- const auto=!!(process.env.RESEND_API_KEY&&process.env.SCOREPATH_MAIL_FROM);
+ const auto=gmailOn()||!!(process.env.RESEND_API_KEY&&process.env.SCOREPATH_MAIL_FROM);
  const route=(name,fn)=>app[name?'post':'get'](path+name,auth,async(req,res)=>{
   try{
    if(name&&(!req.is('application/json')||req.get('x-scorepath-check')!=='1'))fail('잘못된 요청입니다.',403);
