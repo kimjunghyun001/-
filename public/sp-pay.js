@@ -30,30 +30,20 @@ function draw(s){
  $('hold').hidden=!(s.pending||s.uncertain||s.issue||!s.ready&&!s.active);
  $('discard').hidden=!s.issue;
  $('why').textContent=s.pending?'승인 결과 확인 전에는 결제를 다시 시도할 수 없습니다.':s.uncertain?'갱신 예약 상태 확인이 필요합니다. 고객지원에 문의하세요.':s.issue?card?'등록한 카드로 결제하거나 등록 절차를 종료하세요.':'미완료된 등록이 있습니다. 다시 시작하려면 등록을 종료하세요.':!s.approved?'구독을 시작하려면 아래 안내를 확인해 주세요.':'현재 이 계정의 신규 결제는 열려 있지 않습니다.';
- const waiting=!!(s.verified&&!s.canIdentify&&!s.guardianNeeded&&!s.ready&&!s.approved&&!s.pending&&!s.active&&!s.issue&&!s.uncertain&&!s.renew);
- $('planPreview').hidden=!waiting;
- if(waiting){
-  $('hold').hidden=true;
-  const ref=/^[a-f0-9]{24}$/.test(s.ref||'')?'계정 문의번호 '+s.ref:'';
-  $('spRequest').hidden=!!s.reviewPending;
-  $('spContact').href=$('askPlan').href='mailto:scorepath.support@gmail.com?subject='+encodeURIComponent('스코어패스 구독 문의')+'&body='+encodeURIComponent('구독을 시작하려면 어떤 절차가 필요한가요?\n'+ref);
- }
- $('gate').textContent=s.verified?'구독 안내 보기':'이메일 인증하기';
+ const idle=!s.active&&!s.pending&&!s.uncertain&&!s.renew&&!s.issue;
+ const identify=idle&&!s.ready&&s.verified&&!s.approved;
+ $('emailStep').hidden=!(idle&&!s.ready&&!s.verified);
+ $('spIdPanel').hidden=!identify;
+ $('spIdStart').hidden=!identify||!s.canIdentify||!!s.guardianNeeded;
+ $('spIdRetry').hidden=!readIdentity();
+ $('idMessage').hidden=!$('spIdStart').hidden;
+ $('idMessage').textContent=s.guardianNeeded?'법정대리인 동의 확인이 필요해요. 확인 후 이 화면에서 구독할 수 있어요.':'지금은 이 계정에서 본인인증을 시작할 수 없어요. 무료 기능은 계속 이용할 수 있어요.';
+ if(identify||!$('emailStep').hidden||card)$('hold').hidden=true;
  $('historyHelp').hidden=!s.orders.length&&!s.pending&&!s.active&&!s.uncertain&&!s.renew;
- $('sync').textContent=waiting?'구독 상태 새로고침':'결제 상태 다시 확인';
- $('gate').hidden=waiting||s.reviewPending||s.approved||s.active||!!s.pending;
- // SP_IDENTITY_FLOW_V1
- const showIdentity=(s.canIdentify||s.guardianNeeded)&&s.verified&&!s.approved&&!s.active&&!s.ready&&!s.pending&&!s.issue&&!s.renew&&!s.uncertain;
- $('spIdPanel').hidden=!showIdentity;
- if(showIdentity){
-  if($('planPreview'))$('planPreview').hidden=true;
-  $('hold').hidden=true;
-  $('spIdGuardian').hidden=!s.guardianNeeded;
-  $('spIdStart').hidden=!!s.guardianNeeded;
-  $('spIdTitle').textContent=s.guardianNeeded?'구독 전 보호자 동의':'스코어패스 정기구독';
-  $('spIdSupport').href='mailto:scorepath.support@gmail.com?subject='+encodeURIComponent('스코어패스 구독 문의')+'&body='+encodeURIComponent('구독 절차를 안내해 주세요. '+(/^[a-f0-9]{24}$/.test(s.ref||'')?'문의번호 '+s.ref:''));
-  $('spIdRetry').hidden=!readIdentity();
- }
+ $('sync').textContent=idle?'구독 상태 새로고침':'결제 상태 다시 확인';
+ $('sync').hidden=!!(idle&&(s.ready||s.canIdentify)&&!s.orders.length);
+ $('history').hidden=$('sync').hidden;
+ $('discard').hidden=!s.issue||!!card;
  $('stop').hidden=!(s.renew||s.uncertain);
  $('refund').hidden=!last||last.status!=='PAID'||!!last.refund||!!s.pending;
  $('refund').textContent=last?.pilot?'실결제 9,900원 전액 취소':'최근 결제 환불 신청';
@@ -82,7 +72,7 @@ async function finishIdentity(id){
  forgetIdentity();
  if(result.guardianNeeded)return '본인인증이 끝났어요. 보호자 동의 안내를 확인해 주세요.';
  if(!result.verified)fail('인증 결과를 다시 확인해 주세요.');
- return '본인인증이 끝났어요. 이용 조건을 확인하고 카드를 등록해 주세요.'
+ return '본인인증이 끝났어요. 카드를 등록해 주세요.'
 }
 action('spIdRetry',()=>finishIdentity(readIdentity()));
 action('spIdentify',async()=>{
@@ -97,6 +87,7 @@ action('spIdentify',async()=>{
  return finishIdentity(r.identityVerificationId)
 });
 action('issue',async()=>{
+ if(!state?.ready||state.active||state.pending||state.renew||state.uncertain||state.issue)fail('구독 상태를 다시 확인해 주세요.');
  const name=$('name').value.trim();
  if(!name||!$('terms').checked||state.mode==='public'&&!$('renew').checked)fail('이름과 필수 동의를 확인하세요.');
  if(!window.PortOne)await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://cdn.portone.io/v2/browser-sdk.js';script.onload=resolve;script.onerror=()=>reject(Error('결제창 로드 실패'));document.head.append(script)});
@@ -107,19 +98,34 @@ action('issue',async()=>{
  if(r.code){await api('/reset',{issueId:q.issueId});fail('카드 등록이 완료되지 않았습니다.')}
  receive(r.billingKey,q.issueId);return '카드 등록 완료. 아직 결제하지 않았습니다.'
 });
-action('discard',async()=>{await api('/reset',{issueId:state.issue});card=null;sessionStorage.removeItem(reference);return '등록 요청을 종료했어요. 포트원에 이미 발급된 키는 삭제되지 않아요.'});
+action('discard',async()=>{await api('/reset',{issueId:state.issue});card=null;sessionStorage.removeItem(reference);return '등록 절차를 종료했어요. 포트원에 발급된 키는 삭제되지 않아요.'});
+$('backCard').onclick=$('discard').onclick;
 action('pay',async()=>{
- if(!card||state.issue!==card.issueId)fail('등록을 다시 확인하세요.');
+ if(!state.ready||!card||state.issue!==card.issueId)fail('등록을 다시 확인하세요.');
  const payload={...card,charge:9900};card=null;$('confirm').hidden=true;
  const r=await api('/pay',payload);return r.paid?'9,900원 승인 확인. 아래에서 결제 내역을 확인하세요.':'미승인 또는 처리 중입니다. 아래에서 내역을 확인하세요.'
 });
-action('spRequest',async()=>{
- const r=await fetch('/api/scorepath-commerce/preflight/review',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-scorepath-check':'1'},body:'{}'});
- const result=await r.json().catch(()=>null);
- if(!r.ok||!result?.ok)fail('요청을 접수할 수 없어요. 구독 문의를 이용해 주세요.');
- return '구독 상담을 요청했어요. 아래 이메일로 문의하면 안내를 받을 수 있어요. 결제된 금액은 없어요.'
+async function emailAction(path,body){
+ const r=await fetch('/api/scorepath-commerce/preflight/'+path,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-scorepath-check':'1'},body:JSON.stringify(body)});
+ const data=await r.json().catch(()=>null);
+ if(!r.ok||!data?.ok)fail(data?.error||'인증을 완료하지 못했어요. 다시 시도해 주세요.')
+}
+action('sendCode',async()=>{
+ await emailAction('send',{});
+ $('emailCode').value='';
+ $('sendCode').disabled=true;
+ setTimeout(()=>{$('sendCode').disabled=false},60000);
+ return '메일로 보낸 6자리 번호를 10분 안에 입력해 주세요.'
 });
-action('sync',async()=>{if(state.verified&&!state.ready&&!state.approved&&!state.active&&!state.pending&&!state.uncertain&&!state.renew&&!state.issue&&!state.orders.length)return '';await api('/sync',{});return '결제 내역을 새로고침했어요.'});
+action('verifyCode',async()=>{
+ const code=$('emailCode').value.trim();
+ if(!/^[0-9]{6}$/.test(code))fail('숫자 6자리를 입력해 주세요.');
+ await emailAction('verify',{code});$('emailCode').value='';return '이메일 인증 완료'
+});
+action('sync',async()=>{
+ if(state.pending||state.uncertain||state.active||state.renew||state.orders.length)await api('/sync',{});
+ return ''
+});
 action('stop',async()=>{if(confirm('다음 자동결제를 해지할까요?')){await api('/stop',{pid:state.last});return '자동 갱신을 중단했습니다.'}});
 action('refund',async()=>{
  const p=state.orders.find(x=>x.id===state.last);

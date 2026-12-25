@@ -1,24 +1,29 @@
 <!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>스코어패스 | 구독 및 결제 관리</title>
-<script src="/sp-pay.js?v=subscribe3" defer></script>
+<script src="/sp-pay.js?v=fast4" defer></script>
 <style>
 *{box-sizing:border-box}body{background:#f4f6fb;color:#182840;max-width:590px;margin:auto;padding:22px 15px 75px;font:16px/1.58 system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}section,header{background:#fff;border-radius:18px;border:1px solid #d9e3f1;margin:14px 0;padding:22px}header{background:#142e52;color:white}header b{color:#7cebd8}a{color:#124caa}h1{font-size:28px;margin:9px 0}h2{font-size:19px;margin:0 0 10px}p{margin:8px 0}label{display:block;margin-top:14px}input[type=text]{padding:11px;border:1px solid #8fa5bf;border-radius:8px;font:inherit;width:100%}button{display:block;cursor:pointer;width:100%;background:#2159cf;color:white;border:none;border-radius:11px;padding:13px;font:inherit;font-weight:bold;margin:10px 0}[hidden]{display:none}button.alt{color:#204374;background:#e9f0fc}button:disabled{opacity:.6;cursor:wait}#notice{position:sticky;top:4px;z-index:3;background:#ffedc5;color:#642e00;padding:12px;border-radius:9px}#notice:empty{display:none}small{color:#566783}code{font-size:13px}
-</style></head><body>
+#idMessage{background:#eef4ff;padding:14px;border-radius:10px}#emailCode{font-size:21px;letter-spacing:.15em}button:disabled{opacity:.55}#offer label{margin-bottom:12px}#confirm{border-color:#5284e0}button:focus-visible{outline:3px solid #122c53;outline-offset:3px}</style></head><body>
 <a href="/">← 스코어패스 홈</a>
 <header><b>ScorePath · 구독 관리</b><h1>30일 이용권　9,900원</h1><p id="summary">이용권 상태를 확인하고 있어요.</p></header>
 <p role="status" id="notice"></p>
 <main id="panel" hidden>
+<section id="emailStep" hidden>
+<h2>가입 이메일 인증</h2>
+<button id="sendCode" class="alt">인증번호 받기</button>
+<label>인증번호<input id="emailCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="숫자 6자리"></label>
+<button id="verifyCode">확인하고 계속하기</button>
+</section>
 <section id="spIdPanel" hidden>
-<h2 id="spIdTitle">스코어패스 정기구독</h2>
-<p>AI 기본 분석 하루 15회 · 응용문제 하루 2회<br>문제 무제한 저장 · 복습 기능</p>
-<p>첫 결제 9,900원 · 이후 30일마다 9,900원 자동결제<br>다음 결제 전에 해지할 수 있어요.</p>
-<div id="spIdStart">
-<p>휴대폰으로 본인인증을 하면 카드 등록 단계로 넘어가요. 실제 결제는 마지막에 직접 확인할 때 진행돼요.</p>
-<small>포트원 인증 결과의 생년월일로 만 19세 이상인지 확인해요. 만 19세 미만은 법정대리인 동의 확인이 필요해요. <a href="/legal/privacy.html" target="_blank" rel="noopener">개인정보 안내</a></small>
-<button id="spIdentify">본인인증하고 구독 시작하기</button>
+<h2>스코어패스 정기구독</h2>
+<p>AI 기본 분석 하루 15회 · 응용문제 하루 2회<br>무제한 문제 저장 · 복습 기능</p>
+<p>첫 결제 9,900원 · 이후 30일마다 자동결제<br>다음 결제 전에 언제든 해지할 수 있어요.</p>
+<div id="spIdStart" hidden>
+<p>처음 한 번 휴대폰으로 본인인증을 진행해 주세요. 인증만으로는 결제되지 않아요.</p>
+<small>포트원에서 확인한 생년월일로 만 19세 이상인지 확인해요. 미성년자는 법정대리인 동의 확인이 필요해요. <a href="/legal/privacy.html" target="_blank" rel="noopener">개인정보 안내</a></small>
+<button id="spIdentify">휴대폰 본인인증하고 계속하기</button>
 <button id="spIdRetry" class="alt" hidden>완료한 인증 다시 확인</button>
 </div>
-<p id="spIdGuardian" hidden>법정대리인 동의 확인이 필요해요. 아래 구독 문의로 절차를 안내받으세요. 신분증이나 인증번호는 보내지 마세요.</p>
-<p><a href="/">무료로 계속하기</a>　<a id="spIdSupport" href="mailto:scorepath.support@gmail.com">구독 문의</a></p>
+<p id="idMessage" hidden></p>
 </section>
 <section id="offer" hidden>
 <h2 id="title"></h2><p id="details"></p>
@@ -27,22 +32,11 @@
 <small>이름은 카드 등록 시 포트원과 KPN에 전달됩니다. 카드 정보는 결제창에만 입력하세요.</small>
 <label><input id="terms" type="checkbox"> 약관·환불 규정과 이용 조건을 읽고 동의합니다.</label>
 <label id="renewLabel"><input id="renew" type="checkbox"> 지금 9,900원, 이후 해지 전까지 30일마다 9,900원 자동결제에 동의합니다.</label>
-<button id="issue">카드 등록하기</button>
+<button id="issue">KPN 카드 등록하기</button>
 </section>
-<section id="confirm" hidden><h2>최종 결제 확인</h2><p id="finalText"></p><button id="pay">9,900원 실제 결제</button></section>
-<section id="planPreview" hidden>
-<h2>스코어패스 유료 이용권</h2>
-<p>AI 기본 분석 하루 15회 · 응용문제 하루 2회<br>문제 무제한 저장 · 복습 기능</p>
-<p>구독을 시작하면 30일마다 9,900원이 자동 결제돼요. 다음 결제 전에 해지할 수 있어요.</p>
-<p style="background:#edf4ff;padding:14px;border-radius:12px;color:#254876">무료 기능은 계속 사용할 수 있어요.</p>
-<details id="spSubscribeInfo"><summary style="cursor:pointer;color:white;background:#2159cf;padding:12px;text-align:center;border-radius:11px;font-weight:bold">구독 방법 보기</summary>
-<p>첫 구독에는 성인 여부 또는 법정대리인 동의 확인이 필요해요. 현재는 고객지원에서 안내해 드려요.</p>
-<button id="spRequest" hidden>구독 상담 요청</button><p><a id="spContact" href="mailto:scorepath.support@gmail.com">이메일로 구독 절차 문의하기</a></p><small>신분증, 카드 정보, 인증번호는 보내지 마세요. 문의만으로 결제되지 않아요.</small></details>
-<p><a href="/">무료로 계속하기</a>　<a id="askPlan" href="mailto:scorepath.support@gmail.com">구독 문의</a></p>
-</section>
-<section id="hold" hidden><p id="why"></p><a hidden id="gate" href="/sp-verify.html">구독 안내 보기</a>
-<button id="discard" class="alt" hidden>진행 중인 카드 등록 종료</button></section>
-<section><h2>결제 내역</h2><div id="rows"></div>
+<section id="confirm" hidden><h2>최종 결제 확인</h2><p id="finalText"></p><button id="pay">9,900원 실제 결제</button><button id="backCard" class="alt">카드 등록 종료</button></section>
+<section id="hold" hidden><p id="why"></p><button id="discard" class="alt" hidden>진행 중인 카드 등록 종료</button></section>
+<section id="history"><h2>결제 내역</h2><div id="rows"></div>
 <button class="alt" id="sync">결제 상태 다시 확인</button>
 <button class="alt" id="stop" hidden>자동 갱신 해지</button>
 <button class="alt" id="refund" hidden></button>
