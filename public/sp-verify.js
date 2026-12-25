@@ -20,7 +20,7 @@
    el('mail').textContent=s.verified?'가입 이메일 확인 완료':s.mail?'아래 버튼을 누르면 가입한 이메일로 코드를 보내요.':'아래 고객지원으로 접수번호를 보내 인증코드를 요청해 주세요.';
    el('send').hidden=s.verified||!s.mail;
    el('entry').hidden=s.verified;
-   el('review').textContent=!s.verified?'이메일을 먼저 확인해 주세요.':done?'구매 자격 확인이 끝났어요. 결제 관리에서 이용권 판매 상태를 확인하세요.':pending?'구매 자격을 확인 중이에요. 추가 확인이 필요하면 고객지원으로 문의해 주세요.':s.review==='none'?'운영자가 성인 여부 또는 필요한 법정대리인 동의 기록을 확인해요.':'이전 요청이 승인되지 않았어요. 고객지원에 문의하거나 다시 요청할 수 있어요.';
+   el('review').textContent=!s.verified?'이메일을 먼저 확인해 주세요.':done?'확인이 끝났어요. 구독 관리에서 이용권을 확인해 주세요.':pending?'아직 구독을 시작할 수 없어요. 궁금한 점은 아래 고객지원으로 문의해 주세요.':s.review==='none'?'구독을 시작하기 전에 성인 여부 또는 필요한 보호자 동의를 확인해요.':'추가 확인이 필요해요. 고객지원에 문의하거나 다시 요청해 주세요.';
    el('request').hidden=!s.verified||done||pending;
    el('back').hidden=!done;
    el('ref').textContent=s.ref;
@@ -29,7 +29,7 @@
    if(/^[\w.+-]+@[\w.-]+\.[a-z]+$/i.test(s.support)){
      const a=document.createElement('a');
      a.textContent=s.support;
-     a.href='mailto:'+s.support+'?subject='+encodeURIComponent('스코어패스 '+(s.verified?'구매 자격 문의':'인증코드 요청'))+'&body='+encodeURIComponent('접수번호 '+s.ref);
+     a.href='mailto:'+s.support+'?subject='+encodeURIComponent('스코어패스 '+(s.verified?'구독 문의':'인증코드 요청'))+'&body='+encodeURIComponent('접수번호 '+s.ref);
      contact.append(a);
    }else contact.textContent='홈 하단의 고객지원 이메일을 이용해 주세요.';
    el('panel').hidden=false;
@@ -53,7 +53,7 @@
    if(code.toLowerCase()===current.ref)throw Error('접수번호를 입력했어요. 이메일에 있는 인증코드를 사용해 주세요.');
    await api('/verify',{code});el('otp').value='';return '이메일을 확인했어요.'
  })};
- el('request').onclick=()=>run(async()=>{await api('/review',{});return '검토 요청을 보냈어요.'});
+ el('request').onclick=()=>run(async()=>{await api('/review',{});return '확인 요청을 보냈어요.'});
  el('reload').onclick=reload;
  window.addEventListener('pageshow',e=>{if(e.persisted){el('panel').hidden=true;reload()}});
  setInterval(countdown,1000);reload();

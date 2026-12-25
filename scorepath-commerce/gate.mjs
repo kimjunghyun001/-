@@ -187,7 +187,7 @@ export async function spSignupConsume(email,ticket,code){
  return mutate(signupKey(email),s=>s.owner===hash('signup',email,ticket)&&check(s,code,Date.now()))
 }
 export async function spBindSignup(user){
- await mutate(String(user.id),s=>{bind(s,user);s.verified=Date.now();enqueueReview(s)})
+ await mutate(String(user.id),s=>{bind(s,user);s.verified=Date.now(); /* SP_SUBSCRIBE_ONLY */})
 }
 // ScorePath, pre-charge build. Separate table: no change to existing users or paid plans.
 import {randomUUID,createHash,timingSafeEqual,randomBytes} from 'node:crypto';
@@ -295,7 +295,7 @@ export function mount(app,auth,config,policy,price,change=mutate){
   const code=await update((s,t)=>{if(s.verified)fail('이미 확인했습니다.');return generate(s,t)});
   await send(emailOf(u.email),code);return {ok:true}
  });
- route('/verify',(update,b)=>update((s,t)=>check(s,b.code,t)?(enqueueReview(s),{ok:true}):{invalid:true}));
+ route('/verify',(update,b)=>update((s,t)=>check(s,b.code,t)?{ok:true}:{invalid:true}));
  route('/review',update=>update((s,t)=>{
   if(!s.verified||s.approved)fail('인증 상태를 확인하세요.');
   if(s.review!=='pending'){s.request=ref();s.review='pending';s.requestTime=t}

@@ -16,7 +16,7 @@ function draw(s){
  state=s;
  const pilot=s.mode==='pilot',last=s.orders.find(p=>p.id===s.last);
  $('panel').hidden=false;
- $('summary').textContent=s.active?'이용 종료 '+date(s.end)+(s.renew?' · 자동갱신 예약됨':' · 갱신 예약 미확인 또는 해지됨'):s.pending?'승인 결과 확인 중':'현재 이 결제창에서 활성화한 이용권이 없습니다.';
+ $('summary').textContent=s.active?'이용 종료 '+date(s.end)+(s.renew?' · 자동갱신 예약됨':' · 갱신 예약 미확인 또는 해지됨'):s.pending?'승인 결과 확인 중':'현재 이용 중인 유료 이용권이 없어요.';
  const detail=pilot?'실운영 점검용으로 9,900원이 실제로 한 번 청구됩니다. 자동 갱신은 없으며 취소는 직접 진행해야 합니다.':'첫 결제 9,900원, 이후 30일마다 9,900원이 자동 결제됩니다. 다음 결제 전에 아래에서 해지할 수 있습니다.';
  $('title').textContent=pilot?'지정 계정 · 1회 실결제 점검':'스코어패스 정기구독';
  $('details').textContent=detail+' 카드 등록 후 최종 결제 버튼을 눌러야 청구됩니다.';
@@ -29,9 +29,19 @@ function draw(s){
  $('confirm').hidden=!card;
  $('hold').hidden=!(s.pending||s.uncertain||s.issue||!s.ready&&!s.active);
  $('discard').hidden=!s.issue;
- $('why').textContent=s.pending?'승인 결과 확인 전에는 결제를 다시 시도할 수 없습니다.':s.uncertain?'갱신 예약 상태 확인이 필요합니다. 고객지원에 문의하세요.':s.issue?card?'등록한 카드로 결제하거나 등록 절차를 종료하세요.':'미완료된 등록이 있습니다. 다시 시작하려면 등록을 종료하세요.':!s.approved?'이메일과 구매 자격을 먼저 확인하세요.':'현재 이 계정의 신규 결제는 열려 있지 않습니다.';
- if(s.reviewPending&&!s.approved&&!s.pending&&!s.active&&!s.issue&&!s.uncertain)$('why').textContent='구매 자격을 확인 중이에요. 확인이 끝나면 결제 상태를 다시 확인해 주세요.';
- $('gate').hidden=s.reviewPending||s.approved||s.active||!!s.pending;
+ $('why').textContent=s.pending?'승인 결과 확인 전에는 결제를 다시 시도할 수 없습니다.':s.uncertain?'갱신 예약 상태 확인이 필요합니다. 고객지원에 문의하세요.':s.issue?card?'등록한 카드로 결제하거나 등록 절차를 종료하세요.':'미완료된 등록이 있습니다. 다시 시작하려면 등록을 종료하세요.':!s.approved?'구독을 시작하려면 아래 안내를 확인해 주세요.':'현재 이 계정의 신규 결제는 열려 있지 않습니다.';
+ const waiting=!!(s.verified&&!s.canIdentify&&!s.guardianNeeded&&!s.ready&&!s.approved&&!s.pending&&!s.active&&!s.issue&&!s.uncertain&&!s.renew);
+ $('planPreview').hidden=!waiting;
+ if(waiting){
+  $('hold').hidden=true;
+  const ref=/^[a-f0-9]{24}$/.test(s.ref||'')?'계정 문의번호 '+s.ref:'';
+  $('spRequest').hidden=!!s.reviewPending;
+  $('spContact').href=$('askPlan').href='mailto:scorepath.support@gmail.com?subject='+encodeURIComponent('스코어패스 구독 문의')+'&body='+encodeURIComponent('구독을 시작하려면 어떤 절차가 필요한가요?\n'+ref);
+ }
+ $('gate').textContent=s.verified?'구독 안내 보기':'이메일 인증하기';
+ $('historyHelp').hidden=!s.orders.length&&!s.pending&&!s.active&&!s.uncertain&&!s.renew;
+ $('sync').textContent=waiting?'구독 상태 새로고침':'결제 상태 다시 확인';
+ $('gate').hidden=waiting||s.reviewPending||s.approved||s.active||!!s.pending;
  // SP_IDENTITY_FLOW_V1
  const showIdentity=(s.canIdentify||s.guardianNeeded)&&s.verified&&!s.approved&&!s.active&&!s.ready&&!s.pending&&!s.issue&&!s.renew&&!s.uncertain;
  $('spIdPanel').hidden=!showIdentity;
@@ -103,7 +113,13 @@ action('pay',async()=>{
  const payload={...card,charge:9900};card=null;$('confirm').hidden=true;
  const r=await api('/pay',payload);return r.paid?'9,900원 승인 확인. 아래에서 결제 내역을 확인하세요.':'미승인 또는 처리 중입니다. 아래에서 내역을 확인하세요.'
 });
-action('sync',async()=>{await api('/sync',{});return '상태를 확인했습니다.'});
+action('spRequest',async()=>{
+ const r=await fetch('/api/scorepath-commerce/preflight/review',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-scorepath-check':'1'},body:'{}'});
+ const result=await r.json().catch(()=>null);
+ if(!r.ok||!result?.ok)fail('요청을 접수할 수 없어요. 구독 문의를 이용해 주세요.');
+ return '구독 상담을 요청했어요. 아래 이메일로 문의하면 안내를 받을 수 있어요. 결제된 금액은 없어요.'
+});
+action('sync',async()=>{if(state.verified&&!state.ready&&!state.approved&&!state.active&&!state.pending&&!state.uncertain&&!state.renew&&!state.issue&&!state.orders.length)return '';await api('/sync',{});return '결제 내역을 새로고침했어요.'});
 action('stop',async()=>{if(confirm('다음 자동결제를 해지할까요?')){await api('/stop',{pid:state.last});return '자동 갱신을 중단했습니다.'}});
 action('refund',async()=>{
  const p=state.orders.find(x=>x.id===state.last);
