@@ -14001,6 +14001,7 @@ app.post("/api/auth/signup-code",scorePathAuthRateLimitV01,async(req,res)=>{
             return res.status(400).json({error:"이메일 주소를 확인해 주세요."});
         if(readDb(scorePathNeon?{email}:null).users.some(u=>normalizeEmail(u.email)===email))
             return res.status(409).json({error:"이미 가입된 이메일입니다. 로그인해 주세요."});
+        await spSendLimit(req,email);
         return res.json(await spSignupSend(email))
     }catch(e){
         return res.status(e.safe?e.status:503).json({error:e.safe?e.message:"인증번호를 보낼 수 없어요. 잠시 후 다시 시도해 주세요."})
@@ -14065,9 +14066,14 @@ app.post("/api/auth/register", async (req, res) => {
             subjects: [...DEFAULT_SUBJECTS]
         };
 
-        await spBindSignup(newUser);
-        db.users.push(newUser);
-        writeDb(db);
+        const created=await spCreateUnique(newUser,()=>readDb(),async account=>{
+            account.usageAi.count=await spCarry(account,account.usageAi.date);
+            await spBindSignup(account);
+            const fresh=readDb(scorePathNeon?{email:cleanEmail}:null);
+            fresh.users.push(account);
+            writeDb(fresh);
+        });
+        if(!created)return res.status(409).json({error:"이미 사용 중이거나 가입할 수 없는 이메일입니다. 기존 계정으로 로그인해 주세요."});
 
         // =====================================
         // ScorePath 21-359
@@ -19565,7 +19571,7 @@ function scorePathAllowAnalysisAttemptV01(userId, kind) {
     return true;
 }
 
-app.post("/api/analyze", requireAuth, async (req, res) => {
+app.post("/api/analyze", requireAuth, spVerifiedAI, async (req, res) => {
 
     if (!scorePathAllowAnalysisAttemptV01(req.currentUser.id, "analyze")) {
         return res.status(429).json({ error: "분석 요청이 너무 많습니다. 잠시 후 다시 시도해주세요." });
@@ -19870,6 +19876,7 @@ let analysis;
 // true = 정상 AI 분석이므로 캐시 가능
 // false = fallback 분석이므로 캐시 금지
 let shouldCacheAnalysis = false;
+let spHold=null;
 
 if (locallyCorrect) {
     // 이미 로컬 비교로 정답이 확실하므로 Gemini 호출 안 함
@@ -19905,7 +19912,12 @@ if (locallyCorrect) {
  * 사진 범위 오류/정답 검증 실패가 발생해도
  * 이미 AI 비용이 발생했으므로 사용량은 유지한다.
  */
-user.usageAi.count += 1;
+if(user.plan==="free"){
+    try{spHold=await spReserve(user,todayString(),rule.aiDaily)}
+    catch{return res.status(503).json({error:"무료 사용량을 확인하지 못했어요. 잠시 후 다시 시도해 주세요."})}
+    if(!spHold)return res.status(403).json({error:"오늘 무료 AI 분석 횟수를 모두 사용했어요.",reason:"ai_daily_limit"});
+    user.usageAi.count=spHold.n;
+}else user.usageAi.count += 1;
 writeDb(req.db);
 
 const result = await requestOpenAIAnalyze(
@@ -19978,7 +19990,10 @@ shouldCacheAnalysis = true;
         // 실패한 분석은 저장하지 않고, 앱에서 소비된 분석 횟수만 복구한다.
         // 실제 외부 AI API 청구 비용은 반환되지 않을 수 있다.
         console.error("AI 분석 실패:", error?.code || error?.message);
-        user.usageAi.count = Math.max(0, Number(user.usageAi.count || 0) - 1);
+        if(spHold){
+            try{user.usageAi.count=(await spRelease(spHold))??user.usageAi.count}
+            catch{console.warn("[가입] 무료 사용량 복구 확인 필요")}
+        }else user.usageAi.count = Math.max(0, Number(user.usageAi.count || 0) - 1);
         writeDb(req.db);
 
         if (error?.code === "INVALID_PROBLEM_IMAGE_SCOPE") {
@@ -20497,7 +20512,7 @@ return res.json({
 }
 });
 
-app.post("/api/advanced-problem", requireAuth, async (req, res) => {
+app.post("/api/advanced-problem", requireAuth, spVerifiedAI, async (req, res) => {
     if (!scorePathAllowAnalysisAttemptV01(req.currentUser.id, "advanced")) {
         return res.status(429).json({ error: "응용문제 요청이 너무 많습니다. 잠시 후 다시 시도해주세요." });
     }
@@ -23482,7 +23497,7 @@ app.post("/api/solved/restore", requireAuth, (req, res) => {
 // =====================================
 // SP_GMAIL_R1
 import {installMail as spMailSetup} from './scorepath-commerce/mail.mjs';
-import {spSignupSend,spSignupConsume,spBindSignup} from './scorepath-commerce/gate.mjs';
+import {spSignupSend,spSignupConsume,spBindSignup,spSendLimit,spCreateUnique,spCarry,spReserve,spRelease,spVerifiedAI} from './scorepath-commerce/gate.mjs';
 spMailSetup(app,id=>readDb({id}).users.find(u=>String(u.id)===id)?.email);
 spInstallLive(app,requireAuth,bcrypt,spPortOne.Webhook);
 installCommerce(app, {

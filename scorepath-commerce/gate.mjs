@@ -1,6 +1,108 @@
 // SP_GMAIL_R1
 import {enabled as gmailOn,sendCode} from './mail.mjs';
 // SP_JOIN6
+
+// SP_ABUSE_V1
+import {domainToASCII} from 'node:url';
+const spTempDomains=new Set(('mailinator.com yopmail.com yopmail.fr yopmail.net guerrillamail.com guerrillamail.net guerrillamail.org guerrillamail.biz guerrillamail.de guerrillamail.info guerrillamailblock.com grr.la sharklasers.com spam4.me 10minutemail.com 10minutemail.net 10minemail.com mail.tm mail.gw temp-mail.org tempmail.com tempmail.net temp-mail.io throwawaymail.com getnada.com dispostable.com trashmail.com maildrop.cc mintemail.com mohmal.com mailnesia.com fakeinbox.com emailondeck.com '+(process.env.SP_BLOCKED_MAIL_DOMAINS||'')).toLowerCase().split(/[\s,]+/).filter(Boolean));
+function spAddress(raw){
+ const email=emailOf(raw);
+ const i=email.lastIndexOf('@');
+ if(i<1||i!==email.indexOf('@')||email.length>254||/[\s,;<>]/.test(email))return null;
+ let local=email.slice(0,i),domain=domainToASCII(email.slice(i+1));
+ if(!/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(domain)||domain!==email.slice(i+1)&&/^[\x00-\x7f]+$/.test(email.slice(i+1)))return null;
+ if(domain==='gmail.com'||domain==='googlemail.com'){
+  local=local.split('+')[0].replaceAll('.','');domain='gmail.com';
+  if(!/^[a-z0-9]+$/.test(local))return null
+ }
+ return {canonical:local+'@'+domain,domain}
+}
+function spDenied(address){
+ if(!address)return true;
+ const parts=address.domain.split('.');
+ return parts.some((_,i)=>spTempDomains.has(parts.slice(i).join('.')))
+}
+function spToken(scope,value){
+ const key=process.env.SP_MAIL_SECRET;
+ if(!/^[a-f0-9]{64}$/.test(key||''))throw Error('mail settings');
+ return createHmac('sha256',key).update(JSON.stringify(['scorepath-abuse-1',scope,value])).digest('hex')
+}
+let spOpening;
+async function spStore(){
+ return spOpening??=(async()=>{
+  const pool=await db();
+  await pool.query('CREATE TABLE IF NOT EXISTS sp_abuse_v1 (k text PRIMARY KEY,n integer NOT NULL,expires timestamptz NOT NULL)');
+  await pool.query('CREATE INDEX IF NOT EXISTS sp_abuse_expiry_v1 ON sp_abuse_v1(expires)');
+  return pool
+ })().catch(e=>{spOpening=null;throw e})
+}
+async function spAdd(k,base,limit,delta,expires){
+ const pool=await spStore();
+ await pool.query('DELETE FROM sp_abuse_v1 WHERE expires<=now()');
+ if(base+delta>limit)return null;
+ const q=await pool.query('INSERT INTO sp_abuse_v1 AS a(k,n,expires) VALUES($1,$2::integer+$3::integer,$4) ON CONFLICT(k) DO UPDATE SET n=greatest(a.n,$2::integer)+$3::integer WHERE greatest(a.n,$2::integer)+$3::integer<=$5 RETURNING n',[k,base,delta,expires,limit]);
+ return q.rows[0]?.n??null
+}
+export async function spSendLimit(req,email){
+ const a=spAddress(email);
+ if(spDenied(a))fail('계속 사용할 수 있는 이메일 주소로 가입해 주세요.');
+ const hour=Math.floor(Date.now()/3600000),expires=new Date((hour+1)*3600000);
+ const ip=String(req.ip||req.socket?.remoteAddress||'unknown');
+ for(const [kind,value,max] of [['ip',ip,12],['address',a.canonical,5]]){
+  if(await spAdd(spToken(kind+hour,value),0,max,1,expires)===null)fail('가입 인증 요청이 많아요. 다음 시간대에 다시 시도해 주세요.',429)
+ }
+}
+function spDaily(u,day){
+ const address=spAddress(u.email);
+ if(!address)throw Error('email');
+ return {key:spToken('basic:'+day,address.canonical),base:u.usageAi?.date===day?Math.max(0,Number(u.usageAi.count)||0):0,expires:new Date(Date.parse(day+'T00:00:00Z')+86400000)}
+}
+export async function spCarry(user,day){
+ const d=spDaily(user,day);
+ return spAdd(d.key,d.base,2147483647,0,d.expires)
+}
+export async function spReserve(user,day,limit){
+ const d=spDaily(user,day);
+ const n=await spAdd(d.key,d.base,limit,1,d.expires);
+ return n===null?null:{key:d.key,n}
+}
+export async function spRelease(hold){
+ const pool=await spStore();
+ const q=await pool.query('UPDATE sp_abuse_v1 SET n=greatest(n-1,0) WHERE k=$1 RETURNING n',[hold.key]);
+ return q.rows[0]?.n
+}
+export async function spVerifiedAI(req,res,next){
+ try{
+  const user=req.currentUser;
+  const pool=await db();
+  const {rows}=await pool.query('SELECT state FROM scorepath_precheck_v1 WHERE uid=$1',[String(user.id)]);
+  const s=rows[0]?.state;
+  if(!s?.verified||s.owner!==hash(String(user.id),emailOf(user.email)))return res.status(403).json({error:'이메일 인증 후 AI를 사용할 수 있어요. 새로고침하고 인증해 주세요.',reason:'email_required'})
+ }catch{return res.status(503).json({error:'이메일 인증 상태를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.'})}
+ return next()
+}
+let spLocks;
+export async function spCreateUnique(user,read,save){
+ const a=spAddress(user.email);
+ if(spDenied(a))return false;
+ await spStore();
+ if(!spLocks){
+  const {default:pg}=await import('pg');
+  if(!spLocks){
+   spLocks=new pg.Pool({connectionString:process.env.DATABASE_URL,max:1,connectionTimeoutMillis:8000,statement_timeout:10000,allowExitOnIdle:true});
+   spLocks.on('error',()=>console.warn('[가입] 연결 확인 필요'))
+  }
+ }
+ const c=await spLocks.connect();
+ try{
+  await c.query('BEGIN');
+  await c.query("SET LOCAL lock_timeout='4s'");
+  await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[spToken('signup-lock',a.canonical)]);
+  if(read().users.some(u=>spAddress(u.email)?.canonical===a.canonical)){await c.query('ROLLBACK');return false}
+  await save(user);
+  await c.query('COMMIT');return true
+ }catch(e){await c.query('ROLLBACK').catch(()=>{});throw e}finally{c.release()}
+}
 import {randomInt,createHmac} from 'node:crypto';
 function otpHash(s,code){
  const secret=process.env.SP_MAIL_SECRET||process.env.SCOREPATH_BILLING_KEY_SECRET;

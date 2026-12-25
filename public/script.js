@@ -15899,7 +15899,6 @@ async function spInlineEmailV1(data,phase){
     const card=$("authCard"), shell=$("appShell");
     const key="sp-email-pending-v1";
     const remember=value=>{try{if(value)sessionStorage.setItem(key,"1");else sessionStorage.removeItem(key)}catch{}};
-    if(phase==="resume"){try{if(!sessionStorage.getItem(key))return}catch{return}}
     if(phase==="signup"&&!data.mailCheck)return;
     if(!card||!shell||$("spEmailBoxV1"))return;
     const email=String(data.dashboard?.user?.email||$(phase==="signup"?"registerEmail":"loginEmail")?.value||"").trim();
@@ -15922,8 +15921,7 @@ async function spInlineEmailV1(data,phase){
     try{info=await ask()}catch{info=null}
     card.inert=oldInert;
     if(info?.verified){remember(false);return}
-    if(info?.mail===false&&phase!=="signup"){remember(false);return}
-    if(!info&&phase==="login")return;
+
     remember(true);
     const box=document.createElement("div");
     box.id="spEmailBoxV1";
@@ -15941,9 +15939,9 @@ async function spInlineEmailV1(data,phase){
         <button type="submit" class="primary-btn" style="width:100%">인증하고 시작하기</button>
       </form>
       <button data-again type="button" style="width:100%;border:none;border-radius:10px;padding:12px;background:#eef3ff;color:#17479f;margin-top:8px">인증코드 받기</button>
-      <button data-skip type="button" style="width:100%;border:0;background:transparent;color:#495777;padding:12px">나중에 인증하기</button>
+      <button data-exit type="button" style="width:100%;border:0;background:transparent;color:#495777;padding:12px">로그아웃</button>
     </div>`;
-    const q=s=>box.querySelector(s),otp=q("input"),submit=q("button"),again=q("[data-again]"),skip=q("[data-skip]");
+    const q=s=>box.querySelector(s),otp=q("input"),submit=q("button"),again=q("[data-again]"),exit=q("[data-exit]");
     q("[data-address]").textContent=phase==="resume"&&!data.dashboard?.user?.email?"가입한 이메일":email;
     q("[data-tip]").textContent=phase==="signup"?"가입한 이메일로 발송을 요청했어요. 받은 코드를 여기에 입력하세요.":"받은 코드를 입력하거나 아래에서 새 코드를 요청하세요.";
     const prior=Array.from(card.children,el=>[el,el.style.display,el.style.getPropertyPriority("display")]);
@@ -15955,9 +15953,10 @@ async function spInlineEmailV1(data,phase){
         const wait=Math.ceil((until-Date.now())/1000);
         again.disabled=busy||wait>0;
         again.textContent=wait>0?wait+"초 후 다시 받기":until?"인증코드 다시 받기":"인증코드 받기";
-        submit.disabled=skip.disabled=otp.disabled=busy;
+        submit.disabled=exit.disabled=otp.disabled=busy;
     }
     tick();const timer=setInterval(tick,1000);
+    if(!info)q("[data-note]").textContent="인증 상태를 확인할 수 없어요. 새로고침해 주세요.";
     otp.focus();
     await new Promise(resolve=>{
         const done=ok=>{
@@ -15967,7 +15966,12 @@ async function spInlineEmailV1(data,phase){
             if(ok)data.message="이메일 인증이 완료됐어요.";
             resolve()
         };
-        skip.onclick=()=>{if(!busy)done(false)};
+        exit.onclick=async()=>{
+            if(busy)return;
+            busy=true;tick();
+            try{await api("/api/auth/logout","POST",{});remember(false);location.reload()}
+            catch{busy=false;tick();note("로그아웃에 실패했어요. 다시 시도해 주세요.",true)}
+        };
         const note=(text,bad=false)=>{q("[data-note]").style.color=bad?"#a62622":"#185741";q("[data-note]").textContent=text};
         async function action(send){
             if(busy||(send&&Date.now()<until))return;

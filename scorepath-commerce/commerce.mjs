@@ -1,4 +1,4 @@
-import {mount as mountPrecheck,clean as cleanPrecheck} from './gate.mjs';
+import {spCarry,mount as mountPrecheck,clean as cleanPrecheck} from './gate.mjs';
 // SCOREPATH_PRECHARGE_02. No new charges or schedules in this build.
 // ScorePath prelaunch commerce — single-process, file-backed beta implementation.
 // NO card details are collected. Real transactions require an adult merchant's PG contract.
@@ -412,6 +412,7 @@ export function installCommerce(app, { dataDir, requireAuth, readDb, writeDb, bc
       if(!password || !await bcrypt.compare(password,user.passwordHash)) return res.status(403).json({error:'비밀번호가 일치하지 않습니다.'});
       const ledger=load();const sub=stateOf(ledger,user.id);
       if(sub?.pendingPaymentId)return res.status(409).json({error:'처리 중인 결제가 있어 탈퇴할 수 없습니다. 결제 내역 확인이 필요합니다.'});
+      if(user.plan==='free')await spCarry(user,new Date().toISOString().slice(0,10));
       if(sub?.autoRenew) await cancelRenewal(ledger,user.id);
       const db=readDb();const found=db.users.find(u=>u.id===user.id);
       if(!found)return res.status(404).json({error:'계정을 찾을 수 없습니다.'});
