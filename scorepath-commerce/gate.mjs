@@ -293,7 +293,29 @@ async function operator(){
   }
   const kind=op==='revoke'?'revoke':(await io.question('외부 확인 완료 유형 adult 또는 guardian, 거절은 reject: ')).trim();
   const evidence=(await io.question('개인정보가 없는 증빙 관리번호: ')).trim();
+  if(kind==='revoke'&&op!=='revoke')fail('철회는 revoke 명령으로 진행하세요.');
+  if(op==='revoke')console.log('구매 자격을 철회하고 연결된 다음 자동결제 예약을 중단합니다. 기존 결제는 환불되지 않습니다.');
   if(await io.question('실제 확인 기록과 대조했으면 CONFIRM 입력: ')!=='CONFIRM')fail('중단');
+  if(op==='revoke'){
+   // SP_RENEW_REVIEW_V1
+   const {engine,database}=await import('./live.mjs');
+   const ledger=database(),pay=engine(ledger);
+   try{
+    await ledger.locked(uid,async(s,save)=>{
+     await guarded(g=>{
+      if(g.review==='revoke'&&!g.approved)return;
+      review(g,kind,evidence)
+     });
+     console.log('구매 자격 철회 저장 완료. 예약 상태 확인 중');
+     delete s.intent;
+     if(s.pending){s.auto=false;delete s.cipher;await save();fail('처리 중인 결제 내역을 확인하세요.')}
+     if(s.next||s.auto||s.cipher)await pay.stop(uid,s,save);
+     else await save();
+     console.log('사이트의 다음 자동결제 예약 없음. 기존 결제 환불 없음.')
+    })
+   }catch(e){if(e.safe)throw e;fail('철회 또는 예약 취소 확인 실패. 포트원 예약 및 검토 기록을 확인하고 필요 시 revoke를 다시 실행하세요.')}
+   return
+  }
   await guarded(s=>review(s,kind,evidence));console.log('검토 기록 저장 완료. 결제 없음.');
  }finally{io.close();if(opening)await (await opening).end()}
 }

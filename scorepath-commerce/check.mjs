@@ -36,11 +36,21 @@ await assert.rejects(op.charge(uid,u,{...b,charge:100}));await assert.rejects(op
 lose=true;const results=await Promise.allSettled([op.charge(uid,u,b),op.charge(uid,u,b)]);assert(results[0].value.paid);
 assert(op.entitled(data));assert.equal(post,1);assert.equal(book,0);await assert.rejects(op.charge(uid,u,b));
 await op.refund(uid,data.last);assert(!op.entitled(data));assert.equal(refund,1);
-data={};env.SCOREPATH_RECURRING_CONFIRMED='true';env.SCOREPATH_LIVE_STAGE='public';op=engine(db,env,http);b=await start();
+data={};env.SCOREPATH_RECURRING_CONFIRMED='true';env.SCOREPATH_LIVE_STAGE='public';op=engine(db,env,http);g.ref='ordinary';assert((await op.status(u)).ready);
+g.approved=false;await assert.rejects(start());g.approved=true;
+await assert.rejects(op.start(uid,u,{mode:'public',policy:(await op.status(u)).policy,price:9900,terms:true,renew:false,name:'mock'}));
+b=await start();
 omit=true;await assert.rejects(op.charge(uid,u,b));await assert.rejects(start());omit=false;await op.sync(uid);assert.equal(book,1);
 assert(!JSON.stringify(data).includes(key));await op.sync(uid,data.last);assert.equal(book,1);
 const end=data.end,renew=data.next.id;await assert.rejects(op.sync(uid,renew));data.next.due=Date.now()-1;const due=data.next.due;await op.sync(uid,renew);assert.equal(data.end-due,2592000000);
 await op.sync(uid,renew);assert.equal(book,2);assert.equal(post,2);
 await db.locked(uid,(s,save)=>op.stop(uid,s,save));assert(op.entitled(data));assert(!data.next);assert.equal(stop,1);
 await op.refund(uid,renew);assert.equal(refund,1);await op.refund(uid,renew,true);assert.equal(refund,2);assert(!op.entitled(data));
+// SP_RENEW_REVIEW_V1
+data={};b=await start();await op.charge(uid,u,b);
+const before=book,queued=data.next.id;
+g.approved=false;g.review='revoke';
+data.next.due=Date.now()-1;
+await op.sync(uid,queued);assert.equal(book,before);assert(!data.next&&!data.auto&&!data.cipher);
+console.log('PASS public, non-pilot account, consent, eligibility revoked / mock only');
 console.log('PASS • pilot, amount, consent, channel, duplicate, timeout, 30 days, cancel, refund / mock only');

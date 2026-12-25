@@ -99,6 +99,12 @@ export function engine(db,env=process.env,http=fetch){
  async function schedule(uid,s,save){
   if(s.next||!s.auto||!entitled(s)||s.pending||!s.cipher)return;
   if(!ready||mode!=='public'){s.auto=false;delete s.cipher;await save();return}
+  // SP_RENEW_REVIEW_V1
+  const access=await db.check(uid);
+  const consent=s.orders?.find(p=>p.id===s.first)?.consent;
+  if(!eligible(access)||!consent?.review||!consent.owner||consent.mode!=='public'||consent.review!==access.request||consent.owner!==access.owner){
+   s.auto=false;delete s.cipher;s.renewalBlocked='eligibility';await save();return
+  }
   const k=vault(key,uid,s.cipher,true),pid=id();
   s.next={id:pid,status:'REQUESTED',due:s.end};
   await save(pid);
