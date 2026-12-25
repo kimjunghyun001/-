@@ -4,6 +4,16 @@ const $=id=>document.getElementById(id),say=t=>$('notice').textContent=t;
 const query=new URLSearchParams(location.search);
 if(location.search)history.replaceState(null,'',location.pathname);
 let state,card=null,busy=false;
+// sp-flow-v2
+function stopReason(s){
+ if(s.checkoutPaused)return '신규 구독이 잠시 중단됐어요.';
+ if(!s.verified&&!s.ready)return '가입 이메일을 먼저 인증해 주세요.';
+ if(s.ready)return '';
+ if(s.guardianNeeded)return '이 계정은 법정대리인 동의 확인이 필요해요. 아직 청구되지 않았어요.';
+ if(s.canIdentify&&!s.approved)return '';
+ if(!s.approved&&s.identityAvailable===false)return '현재 서비스에서 신규 본인인증을 지원하지 않아 카드 등록을 시작할 수 없어요.';
+ return '이 계정은 아직 결제에 필요한 확인이 끝나지 않았어요.';
+}
 const reference='scorepath-issue-v1';
 const fail=t=>{throw Error(t)};
 async function api(path='',data){
@@ -42,17 +52,18 @@ function draw(s){
  $('details').textContent=pilot?detail:'첫 결제 9,900원 · 이후 30일마다 자동결제 · 다음 결제 전 해지 가능';
  $('emailStep').hidden=!mail;
  $('spIdPanel').hidden=!canStart||!readIdentity();
- $('agreements').hidden=!(allow||canStart);
- $('holder').hidden=$('provider').hidden=!allow;
+ const reason=stopReason(s);
+ $('agreements').hidden=!!reason;
+ $('holder').hidden=$('provider').hidden=!!reason;
  if(allow&&!$('name').value&&s.holderHint)$('name').value=s.holderHint;
  $('issue').hidden=mail;
- $('issue').disabled=!(allow||canStart);
- $('issue').textContent=allow?(pilot?'카드 등록하기':'구독하기'):canStart?'본인인증하고 구독하기':s.guardianNeeded?'법정대리인 동의 필요':'현재 구독 불가';
- $('footnote').textContent=s.checkoutPaused?'현재 신규 구독은 일시 중단됐어요. 무료 기능은 계속 사용할 수 있어요.':allow?'카드 등록 후 최종 결제 버튼을 눌러야 청구돼요.':canStart?'휴대폰 본인인증으로 성인 여부를 확인해요. 미성년자는 법정대리인 동의 확인이 필요해요. 인증만으로는 결제되지 않아요.':mail?'아래에서 가입 이메일을 인증해 주세요.':s.guardianNeeded?'법정대리인 동의가 확인되면 결제를 진행할 수 있어요.':s.approved?'지금은 신규 구독이 열려 있지 않아요.':'현재 이 계정에 필요한 본인인증을 이용할 수 없어요.';
+ $('issue').disabled=!showPlan;
+ $('issue').textContent=reason?'구독 조건 보기':pilot?'카드 등록하기':'구독하기';
+ $('footnote').textContent=reason||'카드 등록 후 최종 결제를 누르면 청구돼요.';
  if(showPlan||card)$('hold').hidden=true;
  $('historyHelp').hidden=!s.orders.length&&!s.pending&&!s.active&&!s.uncertain&&!s.renew;
  $('sync').textContent=idle?'구독 상태 새로고침':'결제 상태 다시 확인';
- $('sync').hidden=!!(idle&&!s.orders.length);
+ $('sync').hidden=!!(idle&&!s.orders.length&&!reason);
  $('history').hidden=$('sync').hidden;
  $('discard').hidden=!s.issue||!!card;
  $('stop').hidden=!(s.renew||s.uncertain);
@@ -103,28 +114,40 @@ $('decline').onclick=()=>{resetAgreement();modal.close()};
 modal.oncancel=resetAgreement;
 $('issue').onclick=()=>{
  if(busy||!state||$('issue').disabled||modal.open||$('offer').hidden)return;
- if(!state.ready&&state.canIdentify&&state.verified&&!state.guardianNeeded)return run(identify);
- if(!state.ready)return;
+ const reason=stopReason(state);
+ $('accept').hidden=!!reason;
+ $('decline').textContent=reason?'닫기':'취소';
+ $('accept').textContent=state.ready?'동의하고 카드 등록':'동의하고 본인인증';
  resetAgreement();
  const recurring=state.mode==='public';
  $('chargeTerms').textContent=recurring?'오늘 9,900원, 이후 해지할 때까지 30일마다 9,900원이 결제됩니다. 다음 결제 전에 구독을 해지할 수 있어요.':'오늘 9,900원 한 번만 결제합니다. 자동 갱신은 없습니다.';
- $('stepInfo').textContent='동의하면 KPN 카드 등록창이 열려요. 등록 후 최종 결제를 눌러야 청구돼요.';
+ $('stepInfo').textContent=reason||(state.ready?'동의하면 KPN 카드 등록창이 열려요. 등록 후 최종 결제를 눌러야 청구돼요.':'휴대폰으로 본인인증 후 결제 가능한 경우 KPN 카드 등록창으로 이어집니다. 최종 결제 전에는 청구되지 않아요.');
  $('terms').required=true;$('renew').required=recurring;$('name').required=true;
  modal.showModal()
 };
 $('acceptForm').onsubmit=e=>{
  e.preventDefault();
- if(!modal.open||busy||!state?.ready||!$('terms').checked||state.mode==='public'&&!$('renew').checked)return;
+ if(!modal.open||busy||!state||stopReason(state)||!$('terms').checked||state.mode==='public'&&!$('renew').checked)return;
  if(!$('name').value.trim()){$('name').focus();return}
  modal.close();
  return run(async()=>{
  if(!state||state.active||state.pending||state.issue||state.renew||state.uncertain)fail('구독 상태를 확인해 주세요.');
  if(!$('terms').checked||state.mode==='public'&&!$('renew').checked)fail('필수 동의 두 항목을 확인해 주세요.');
- if(!state.ready&&state.canIdentify&&state.verified&&!state.guardianNeeded)return identify();
+ if(!state.ready){
+  const before=state;
+  const msg=await identify();
+  if(!msg)return '';
+  const next=await api();
+  if(!next.ready||next.guardianNeeded)return stopReason(next)||msg;
+  if(!before.ref||next.ref!==before.ref||next.mode!==before.mode||next.policy!==before.policy||next.price!==9900||next.checkoutPaused)fail('계정 또는 구독 조건이 바뀌었어요. 조건을 다시 확인해 주세요.');
+  state=next;
+ }
  if(!state?.ready||state.active||state.pending||state.renew||state.uncertain||state.issue)fail('구독 상태를 다시 확인해 주세요.');
  const name=$('name').value.trim();
  if(!name)fail('카드 소유자 이름을 입력해 주세요.');
  if(!window.PortOne)await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://cdn.portone.io/v2/browser-sdk.js';script.onload=resolve;script.onerror=()=>reject(Error('결제창 로드 실패'));document.head.append(script)});
+ const latest=await api();
+ if(!latest.ready||latest.checkoutPaused||latest.active||latest.renew||latest.issue||latest.uncertain||latest.pending||latest.guardianNeeded||latest.ref!==state.ref||latest.mode!==state.mode||latest.policy!==state.policy||latest.price!==9900)fail('구독 상태가 변경됐어요. 다시 확인해 주세요.');
  const q=await api('/intent',{noticeVersion:'sp-notice-v1',name,price:9900,mode:state.mode,policy:state.policy,terms:true,renew:state.mode==='public'});
  sessionStorage.setItem(reference,q.issueId);
  const r=await window.PortOne.requestIssueBillingKey({...q,redirectUrl:location.origin+location.pathname});

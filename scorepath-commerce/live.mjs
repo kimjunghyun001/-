@@ -77,7 +77,9 @@ export function engine(db,env=process.env,http=fetch){
 
  function view(s,g,u){
   const p=current(s);
-  return {checkoutPaused:!ready,...(ready&&mode==='public'?spIdView(g,env):{}),price,policy,mode:mode==='pilot'?'pilot':'public',ready:allowed(g,u),reviewPending:g.review==="pending",verified:!!g.verified,approved:eligible(g),ref:g.ref,
+  // sp-flow-v2
+  const identityAvailable=ready&&mode==='public'&&!!spIdView({verified:1},env).canIdentify;
+  return {identityAvailable,checkoutPaused:!ready,...(ready&&mode==='public'?spIdView(g,env):{}),price,policy,mode:mode==='pilot'?'pilot':'public',ready:allowed(g,u),reviewPending:g.review==="pending",verified:!!g.verified,approved:eligible(g),ref:g.ref,
    active:entitled(s),end:s.end||null,renew:s.next?.status==='SCHEDULED',issue:s.intent?.until>Date.now()?s.intent.issue:null,
    pending:!!s.pending,uncertain:!!s.next&&s.next.status!=='SCHEDULED',last:p?.id,
    orders:(s.orders||[]).slice(-12).reverse().map(({id,status,paidAt,pilot,refund,created})=>({id,status,paidAt,pilot,refund,created}))}
