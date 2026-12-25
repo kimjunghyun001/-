@@ -1,0 +1,48 @@
+<!doctype html><html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+<title>스코어패스 · 보호자 구독</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f6fc;color:#142849;font:16px/1.6 system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+main{width:min(100%,498px);padding:24px 16px 56px;margin:auto}header,li,.pair,.actions{display:flex;align-items:center;justify-content:space-between;gap:10px}header{margin:4px 4px 22px}header strong{letter-spacing:-.6px;font-size:19px}header i{display:inline-grid;place-items:center;background:#2454d5;color:white;width:31px;height:31px;font:800 20px system-ui;border-radius:10px;margin-right:8px}
+section{background:white;padding:22px;border-radius:20px;border:1px solid #dee6f2;box-shadow:0 8px 22px #1f426006;margin-bottom:14px}
+h1,h2,p{margin:0 0 10px}h1{font-size:24px;letter-spacing:-.9px}h2{font-size:18px}p,li,label{font-size:15px}small,footer{font-size:13px;color:#546885}
+.hero{background:#142e56;color:white;padding:24px;border:0}.hero small{color:#c8d8f2}.hero h1{font-size:32px;margin:5px 0 0}.hero b{color:#8cf3d4;font-size:14px}.hero p{margin:14px 0 0;border-top:1px solid #ffffff33;padding-top:12px}
+.pill{border-radius:22px;color:#25489a;background:#e3ebff;font-size:13px;padding:4px 11px}button,input{font:inherit;width:100%;padding:13px 12px;border-radius:11px}button{background:#2454d5;color:white;border:0;cursor:pointer;margin-top:10px;font-weight:700}button.alt{background:#eaf0ff;color:#1f4496}button:disabled{opacity:.55;cursor:default}input{border:1px solid #9aabc6;margin-top:5px}label{display:block;margin:15px 0 8px}.tick{display:flex;align-items:flex-start;gap:10px}input[type=checkbox]{width:19px;height:19px;margin:3px 0 0;flex:none;accent-color:#2454d5}a{color:#2050b9}footer{text-align:center}#note:not(:empty){background:#fff1cc;border-radius:12px;padding:13px;color:#704911;position:sticky;top:8px}#status{color:#174ab9;font-weight:700}ul{list-style:none;padding:0}li{border-bottom:1px solid #dae2f0;padding:10px 0}
+[hidden]{display:none!important}:focus-visible{outline:3px solid #4683ff;outline-offset:2px}
+</style><script defer src="/sp-family.js"></script></head><body><main>
+<header><strong><i>S</i>ScorePath</strong><span class="pill">보호자 전용</span></header>
+<p id="note" role="status">요청을 확인하고 있어요.</p>
+<div id="body" hidden>
+<section class="hero"><b>스코어패스 Pro</b><h1>9,900원 <small>/ 30일</small></h1>
+<small>AI 기본 분석 하루 15회 · 응용문제 하루 2회<br>문제 무제한 저장 · 복습 기능</small>
+<p id="student"></p></section>
+<section id="verify" hidden><h2>학생 계정을 확인해 주세요</h2>
+<p>학생 화면과 위 요청번호가 같은지 확인해 주세요. 법정대리인이 직접 진행해 주세요.</p>
+<small id="info"></small>
+<button id="mobile">휴대폰으로 본인인증</button>
+<button id="account" class="alt">로그인한 성인 계정으로 확인</button>
+<p style="margin-top:12px"><a href="/" target="_blank" rel="noopener">보호자 계정 로그인</a></p>
+<small>다른 탭에서 로그인한 뒤 이 화면으로 돌아오세요. 인증만으로는 결제되지 않아요.</small></section>
+<section id="order" hidden><h2>구독 내용을 확인해 주세요</h2>
+<p>오늘부터 30일간 학생 계정에서 이용합니다. 다음 결제 전까지 관리 링크에서 해지할 수 있어요.</p>
+<p>법정대리인의 동의 없이 미성년자가 계약한 경우 본인 또는 법정대리인이 계약을 취소할 수 있습니다.</p>
+<form id="form">
+<label>보호자 카드 명의자 이름<input id="name" maxlength="100" autocomplete="cc-name" required></label>
+<small>이름은 포트원과 KPN에 전달됩니다. 학생에게 카드 정보를 알려주지 마세요.</small>
+<label class="tick"><input id="guardian" type="checkbox" required><span>저는 이 학생의 법정대리인이며 학생의 Pro 이용에 동의하고 제 카드로 결제합니다.</span></label>
+<label class="tick"><input id="terms" type="checkbox" required><span><a href="/legal/terms.html" target="_blank" rel="noopener">이용약관</a> 및 <a href="/legal/refund.html" target="_blank" rel="noopener">환불 규정</a>에 동의합니다.</span></label>
+<label class="tick"><input id="renew" type="checkbox" required><span>KPN 카드 등록이 끝나면 즉시 9,900원이 결제되며 해지 전까지 30일마다 9,900원이 자동결제되는 데 동의합니다.</span></label>
+<small>결제 알림은 학생 계정 이메일로 발송됩니다. 아래 관리 링크는 보호자만 보관하세요.</small>
+<button type="button" class="alt" id="save">개인 구독 관리 링크 복사</button>
+<label class="tick"><input id="saved" type="checkbox" required><span>해지와 환불 신청에 사용할 관리 링크를 따로 저장했습니다.</span></label>
+<button id="buy">9,900원 결제 및 정기구독 시작</button>
+</form></section>
+<section id="manage" hidden><h2>보호자 구독 관리</h2><p id="status"></p><p id="period"></p>
+<ul id="history"></ul><button id="sync">결제 상태 확인</button>
+<button id="stop" class="alt">다음 자동결제 해지</button>
+<button id="refund" class="alt">최근 결제 환불 신청</button>
+<button id="copy" class="alt">관리 링크 다시 복사</button>
+<small>해지는 다음 결제를 중단하고 이미 결제한 기간은 유지합니다. 환불 신청은 별도 처리됩니다.</small></section>
+</div>
+<footer><a href="/legal/privacy.html">개인정보 처리방침</a>　<a href="/legal/subscription.html">구독 안내</a></footer>
+</main></body></html>

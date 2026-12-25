@@ -30,6 +30,7 @@ function draw(s){
   $('terms').checked=$('renew').checked=false;$('name').value='';card=null
  }
  state=s;
+ window.dispatchEvent(new CustomEvent('sp-family-state',{detail:s}));
  const pilot=s.mode==='pilot',last=s.orders.find(p=>p.id===s.last);
  $('panel').hidden=false;
  $('summary').textContent=s.active?'이용 종료 '+date(s.end)+(s.renew?' · 자동갱신 예약됨':' · 갱신 예약 미확인 또는 해지됨'):s.pending?'승인 결과 확인 중':'현재 이용 중인 유료 이용권이 없어요.';
@@ -73,6 +74,7 @@ function draw(s){
  $('stop').hidden=!(s.renew||s.uncertain);
  $('refund').hidden=!last||last.status!=='PAID'||!!last.refund||!!s.pending;
  $('refund').textContent=last?.pilot?'실결제 9,900원 전액 취소':'최근 결제 환불 신청';
+ if(s.familyBusy){$('discard').hidden=true;$('why').textContent='보호자가 결제를 진행 중이에요.'}
  $('rows').textContent=s.orders.length?'':'최근 결제 내역이 없습니다.';
  for(const p of s.orders){
   const row=document.createElement('p'),order=document.createElement('code');

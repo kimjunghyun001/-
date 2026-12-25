@@ -56,6 +56,8 @@ export function database(){
   }
  }
 }
+// SP_FAMILY_V1
+import {mountFamily,renewal as familyRenewal} from './family.mjs';
 export function engine(db,env=process.env,http=fetch){
  const store=env.PORTONE_STORE_ID,channel=env.PORTONE_CHANNEL_KEY,secret=env.PORTONE_API_SECRET,key=env.SCOREPATH_LIVE_VAULT_KEY;
  const api=async(path,method='GET',body,op)=>{
@@ -87,15 +89,16 @@ export function engine(db,env=process.env,http=fetch){
   // sp-flow-v2
   const identityAvailable=ready&&mode==='public'&&!!spIdView({verified:1},env).canIdentify;
   return {identityAvailable,checkoutPaused:!ready,...(ready&&mode==='public'?spIdView(g,env):{}),price,policy,mode:mode==='pilot'?'pilot':'public',payerReady,ready:allowed(g,u)||payerReady,reviewPending:g.review==="pending",verified:!!g.verified,approved:eligible(g),ref:g.ref,
-   active:entitled(s),end:s.end||null,renew:s.next?.status==='SCHEDULED',issue:s.intent?.until>Date.now()?s.intent.issue:null,
+   active:entitled(s),end:s.end||null,renew:s.next?.status==='SCHEDULED',familyBusy:!!(s.intent?.family&&s.intent.until>Date.now()),issue:s.intent?.until>Date.now()?s.intent.issue:null,
    pending:!!s.pending,uncertain:!!s.next&&s.next.status!=='SCHEDULED',last:p?.id,
    orders:(s.orders||[]).slice(-12).reverse().map(({id,status,paidAt,pilot,refund,created})=>({id,status,paidAt,pilot,refund,created}))}
  }
- async function start(uid,u,b){
+ async function start(uid,u,b,ctx){
   return db.locked(uid,async(s,save)=>{
    const g=await db.check(uid);
-   const payer=payerValid(g,u,b?.proof)&&g.payer.evidence!==s.usedPayer;
-   if(!allowed(g,u)&&!payer)fail('이 계정은 현재 실결제 대상이 아닙니다.',403);
+   const payer=!ctx&&payerValid(g,u,b?.proof)&&g.payer.evidence!==s.usedPayer;
+   const family=ctx?await ctx.verify(s,g):null;
+   if(!family&&!allowed(g,u)&&!payer)fail('이 계정은 현재 실결제 대상이 아닙니다.',403);
    if(!b||b.noticeVersion!=='sp-notice-v1'||b.policy!==policy||b.price!==price||b.mode!==mode||b.terms!==true||b.renew!==(mode==='public'))fail('결제 조건을 다시 확인하세요.',400);
    if(s.intent?.until<=Date.now())delete s.intent;
    if(uncertain(s)||entitled(s)||s.closing)fail('기존 구독 또는 처리 중인 요청을 먼저 확인하세요.');
@@ -105,7 +108,7 @@ export function engine(db,env=process.env,http=fetch){
     if(b.guardianConsent!=='sp-guardian-v1'||g.payer.nameHash!==digest(g.payer.evidence,fullName.normalize('NFC').replace(/\s/g,'')))fail('법정대리인 동의와 인증한 분의 카드 명의자 이름을 확인하세요.',403);
     s.usedPayer=g.payer.evidence
    }
-   s.intent={...(payer?{payerId:g.payer.evidence,guardianConsent:b.guardianConsent,payerVerifiedAt:g.payer.at}:{}),noticeVersion:b.noticeVersion,noticeAcceptedAt:Date.now(),termsAccepted:true,recurringAccepted:b.renew,issue:id(),until:Date.now()+600000,mode,policy,price,at:Date.now(),review:g.request,owner:g.owner};
+   s.intent={...(family?{family}:{}),...(payer?{payerId:g.payer.evidence,guardianConsent:b.guardianConsent,payerVerifiedAt:g.payer.at}:{}),noticeVersion:b.noticeVersion,noticeAcceptedAt:Date.now(),termsAccepted:true,recurringAccepted:b.renew,issue:id(),until:Date.now()+600000,mode,policy,price,at:Date.now(),review:g.request,owner:g.owner};
    await save();
    return {storeId:store,channelKey:channel,billingKeyMethod:'CARD',issueId:s.intent.issue,issueName:orderName,customer:{customerId:cid(uid),fullName}}
   })
@@ -117,11 +120,12 @@ export function engine(db,env=process.env,http=fetch){
   // SP_RENEW_REVIEW_V1
   const access=await db.check(uid);
   const consent=s.orders?.find(p=>p.id===s.first)?.consent;
+  const familyOK=consent?.family&&!consent.family.withdrawnAt&&await familyRenewal(db,uid,access,consent);
   const renewalOk=consent?.payerId?
    access.verified&&access.spGuardian&&access.review==='pending'&&!access.audit?.length&&access.payer?.evidence===consent.payerId&&
    consent.guardianConsent==='sp-guardian-v1'&&consent.termsAccepted&&consent.recurringAccepted&&consent.price===price&&consent.policy===policy:
    eligible(access);
-  if(!renewalOk||!consent?.review||!consent.owner||consent.mode!=='public'||consent.review!==access.request||consent.owner!==access.owner){
+  if(consent?.family?!familyOK:(!renewalOk||!consent?.review||!consent.owner||consent.mode!=='public'||consent.review!==access.request||consent.owner!==access.owner)){
    s.auto=false;delete s.cipher;s.renewalBlocked='eligibility';await save();return
   }
   const k=vault(key,uid,s.cipher,true),pid=id();
@@ -151,6 +155,8 @@ export function engine(db,env=process.env,http=fetch){
    }
    s.stopped={...n,at:Date.now()};notice(s,'stop',n.id,s.end||n.due);delete s.next
   }
+  const f=s.orders?.find(o=>o.id===s.first)?.consent?.family;
+  if(f)f.withdrawnAt=Date.now();
   s.auto=false;delete s.cipher;await save()
  }
  async function reconcile(uid,s,save,pid){
@@ -191,20 +197,23 @@ export function engine(db,env=process.env,http=fetch){
    s.auto=false;await save();await stop(uid,s,save)
   }else await save()
  }
- async function charge(uid,u,b){
+ async function charge(uid,u,b,ctx){
   return db.locked(uid,async(s,save)=>{
    const g=await db.check(uid),intent=s.intent,k=b.billingKey;
+   if(!!ctx!==!!intent?.family)fail('결제를 시작한 화면에서 확인하세요.',403);
+   if(ctx)await ctx.verify(s,g,intent.family);
    const authorized=a=>intent?.payerId?payerValid(a,u,b.proof)&&a.payer.evidence===intent.payerId&&intent.guardianConsent==='sp-guardian-v1':allowed(a,u);
-   if(!authorized(g)||!intent||intent.issue!==b.issueId||intent.until<=Date.now()||intent.mode!==mode||intent.review!==g.request||intent.owner!==g.owner||intent.noticeVersion!=='sp-notice-v1'||intent.policy!==policy||b.charge!==price||s.pending||s.next||entitled(s)||s.closing)fail('결제 동의 또는 계정 상태를 다시 확인하세요.',403);
+   if((!ctx&&!authorized(g))||!intent||intent.issue!==b.issueId||intent.until<=Date.now()||intent.mode!==mode||intent.review!==g.request||intent.owner!==g.owner||intent.noticeVersion!=='sp-notice-v1'||intent.policy!==policy||b.charge!==price||s.pending||s.next||entitled(s)||s.closing)fail('결제 동의 또는 계정 상태를 다시 확인하세요.',403);
    if(typeof k!=='string'||!/^billing-key-[a-zA-Z0-9_-]{1,220}$/.test(k))fail('카드 등록 응답이 올바르지 않습니다.');
    const card=await api('/billing-keys/'+enc(k));
    if(card.billingKey!==k||card.status!=='ISSUED'||card.storeId!==store||card.channels?.length!==1||!live(card.channels[0])||card.customer?.id!==cid(uid)||card.issueId!==intent.issue)fail('상점·카드 등록 내역이 일치하지 않아 결제를 중단했습니다.',403);
    const latest=await db.check(uid);
-   if(!authorized(latest)||latest.request!==intent.review||intent.until<=Date.now())fail('승인 상태가 변경됐습니다.',403);
+   if(ctx)await ctx.verify(s,latest,intent.family);
+   if((!ctx&&!authorized(latest))||latest.request!==intent.review||intent.until<=Date.now())fail('승인 상태가 변경됐습니다.',403);
    const pid=id();s.mailOwner=intent.owner;s.pending=s.first=pid;s.orders??=[];s.auto=mode==='public';
    if(s.auto)s.cipher=vault(key,uid,k);
    s.orders.push({id:pid,status:'PENDING',pilot:!s.auto,created:Date.now(),consent:intent});
-   delete s.intent;await save(pid);
+   delete s.familyInvite;delete s.intent;await save(pid);
    try{await api('/payments/'+pid+'/billing-key','POST',payment(uid,k),'charge'+pid)}catch{}
    await reconcile(uid,s,save,pid);
    return {id:pid,paid:current(s)?.id===pid&&entitled(s)}
@@ -239,6 +248,7 @@ export function installLive(app,auth,bcrypt,Webhook){
   console.warn('[ScorePath 9900]',e.display?e.status:'network/configuration');
   res.status(e.display?e.status:503).json({error:e.display?e.message:'처리 상태를 확인할 수 없습니다. 결제를 반복하지 말고 상태를 다시 조회하세요.'})
  };
+ mountFamily(app,auth,{db,pay,env,policy,price});
  app.locals.spLivePaid=async uid=>pay.entitled(await db.read(String(uid)));
  const route=(name,fn)=>app[name?'post':'get']('/api/sp-pay'+name,auth,async(req,res)=>{
   try{
@@ -276,7 +286,7 @@ export function installLive(app,auth,bcrypt,Webhook){
   if(app.locals.scorePathCommerceHasPaid?.(uid))fail('기존 이용권이 있습니다. 만료 후 다시 시도하세요.');
   return pay.start(uid,u,b)
  });
- route('/reset',(uid,u,b)=>db.locked(uid,async(s,save)=>{if(s.intent?.issue===b.issueId){delete s.intent;await save()}}));
+ route('/reset',(uid,u,b)=>db.locked(uid,async(s,save)=>{if(!s.intent?.family&&s.intent?.issue===b.issueId){delete s.intent;await save()}}));
  route('/pay',(uid,u,b)=>pay.charge(uid,u,b));
  route('/sync',uid=>pay.sync(uid));
  route('/stop',(uid,u,b)=>db.locked(uid,async(s,save)=>{
@@ -291,7 +301,7 @@ export function installLive(app,auth,bcrypt,Webhook){
    await db.locked(uid,async(s,save)=>{
     if(s.intent?.until<=Date.now())delete s.intent;
     if(uncertain(s))fail('자동 갱신 해지와 진행 중인 결제·환불 확인을 먼저 마쳐주세요.');
-    s.closing=true;await save()
+    delete s.familyInvite;s.closing=true;await save()
    });next()
   }catch(e){err(res,e)}
  });
