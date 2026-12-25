@@ -77,7 +77,7 @@ export function engine(db,env=process.env,http=fetch){
 
  function view(s,g,u){
   const p=current(s);
-  return {...(ready&&mode==='public'?spIdView(g,env):{}),price,policy,mode:mode==='pilot'?'pilot':'public',ready:allowed(g,u),reviewPending:g.review==="pending",verified:!!g.verified,approved:eligible(g),ref:g.ref,
+  return {checkoutPaused:!ready,...(ready&&mode==='public'?spIdView(g,env):{}),price,policy,mode:mode==='pilot'?'pilot':'public',ready:allowed(g,u),reviewPending:g.review==="pending",verified:!!g.verified,approved:eligible(g),ref:g.ref,
    active:entitled(s),end:s.end||null,renew:s.next?.status==='SCHEDULED',issue:s.intent?.until>Date.now()?s.intent.issue:null,
    pending:!!s.pending,uncertain:!!s.next&&s.next.status!=='SCHEDULED',last:p?.id,
    orders:(s.orders||[]).slice(-12).reverse().map(({id,status,paidAt,pilot,refund,created})=>({id,status,paidAt,pilot,refund,created}))}
@@ -86,12 +86,12 @@ export function engine(db,env=process.env,http=fetch){
   return db.locked(uid,async(s,save)=>{
    const g=await db.check(uid);
    if(!allowed(g,u))fail('이 계정은 현재 실결제 대상이 아닙니다.',403);
-   if(!b||b.policy!==policy||b.price!==price||b.mode!==mode||b.terms!==true||b.renew!==(mode==='public'))fail('결제 조건을 다시 확인하세요.',400);
+   if(!b||b.noticeVersion!=='sp-notice-v1'||b.policy!==policy||b.price!==price||b.mode!==mode||b.terms!==true||b.renew!==(mode==='public'))fail('결제 조건을 다시 확인하세요.',400);
    if(s.intent?.until<=Date.now())delete s.intent;
    if(uncertain(s)||entitled(s)||s.closing)fail('기존 구독 또는 처리 중인 요청을 먼저 확인하세요.');
    const fullName=String(b.name||'').trim();
    if(!fullName||fullName.length>100||/[\x00-\x1f]/.test(fullName))fail('카드 소유자 이름을 확인하세요.',400);
-   s.intent={issue:id(),until:Date.now()+600000,mode,policy,price,at:Date.now(),review:g.request,owner:g.owner};
+   s.intent={noticeVersion:b.noticeVersion,noticeAcceptedAt:Date.now(),termsAccepted:true,recurringAccepted:b.renew,issue:id(),until:Date.now()+600000,mode,policy,price,at:Date.now(),review:g.request,owner:g.owner};
    await save();
    return {storeId:store,channelKey:channel,billingKeyMethod:'CARD',issueId:s.intent.issue,issueName:orderName,customer:{customerId:cid(uid),fullName}}
   })
@@ -176,7 +176,7 @@ export function engine(db,env=process.env,http=fetch){
  async function charge(uid,u,b){
   return db.locked(uid,async(s,save)=>{
    const g=await db.check(uid),intent=s.intent,k=b.billingKey;
-   if(!allowed(g,u)||!intent||intent.issue!==b.issueId||intent.until<=Date.now()||intent.mode!==mode||intent.review!==g.request||intent.owner!==g.owner||intent.policy!==policy||b.charge!==price||s.pending||s.next||entitled(s)||s.closing)fail('결제 동의 또는 계정 상태를 다시 확인하세요.',403);
+   if(!allowed(g,u)||!intent||intent.issue!==b.issueId||intent.until<=Date.now()||intent.mode!==mode||intent.review!==g.request||intent.owner!==g.owner||intent.noticeVersion!=='sp-notice-v1'||intent.policy!==policy||b.charge!==price||s.pending||s.next||entitled(s)||s.closing)fail('결제 동의 또는 계정 상태를 다시 확인하세요.',403);
    if(typeof k!=='string'||!/^billing-key-[a-zA-Z0-9_-]{1,220}$/.test(k))fail('카드 등록 응답이 올바르지 않습니다.');
    const card=await api('/billing-keys/'+enc(k));
    if(card.billingKey!==k||card.status!=='ISSUED'||card.storeId!==store||card.channels?.length!==1||!live(card.channels[0])||card.customer?.id!==cid(uid)||card.issueId!==intent.issue)fail('상점·카드 등록 내역이 일치하지 않아 결제를 중단했습니다.',403);

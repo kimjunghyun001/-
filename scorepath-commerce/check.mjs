@@ -24,13 +24,16 @@ async function http(url,opt){
 let op=engine(db,env,http);
 const start=async()=>{
  const v=await op.status(u);
- const q=await op.start(uid,u,{mode:v.mode,terms:true,renew:v.mode==='public',policy:v.policy,price:9900,name:'테스트'});
+ const q=await op.start(uid,u,{mode:v.mode,noticeVersion:'sp-notice-v1',terms:true,renew:v.mode==='public',policy:v.policy,price:9900,name:'테스트'});
  card={status:'ISSUED',billingKey:key,issueId:q.issueId,customer:{id:q.customer.customerId},storeId:q.storeId,channels:[channel]};
  return {billingKey:key,issueId:q.issueId,charge:9900}
 };
 assert.equal((await engine(db,{...env,SCOREPATH_ALLOW_LIVE_CHARGES:'false'},http).status(u)).ready,false);
 g.ref='wrong';await assert.rejects(start());g.ref='tester';g.approved=false;await assert.rejects(start());g.approved=true;
+await assert.rejects(op.start(uid,u,{mode:'pilot',terms:true,renew:false,policy:(await op.status(u)).policy,price:9900,name:'mock'}));
 let b=await start();
+assert.equal(data.intent.noticeVersion,'sp-notice-v1');
+assert(data.intent.noticeAcceptedAt>0);
 channel.type='TEST';await assert.rejects(op.charge(uid,u,b));channel.type='LIVE';
 await assert.rejects(op.charge(uid,u,{...b,charge:100}));await assert.rejects(op.charge(uid,{...u,email:'different'},b));assert.equal(post,0);
 lose=true;const results=await Promise.allSettled([op.charge(uid,u,b),op.charge(uid,u,b)]);assert(results[0].value.paid);

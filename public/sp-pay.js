@@ -39,7 +39,7 @@ function draw(s){
  $('banner').hidden=showPlan;
  $('offer').hidden=!showPlan;
  $('period').textContent=pilot?' / 1회':' / 30일';
- $('details').textContent=pilot?detail:'오늘부터 30일 이용 · 다음 결제 전 언제든 해지 가능';
+ $('details').textContent=pilot?detail:'첫 결제 9,900원 · 이후 30일마다 자동결제 · 다음 결제 전 해지 가능';
  $('emailStep').hidden=!mail;
  $('spIdPanel').hidden=!canStart||!readIdentity();
  $('agreements').hidden=!(allow||canStart);
@@ -48,7 +48,7 @@ function draw(s){
  $('issue').hidden=mail;
  $('issue').disabled=!(allow||canStart);
  $('issue').textContent=allow?(pilot?'카드 등록하기':'구독하기'):canStart?'본인인증하고 구독하기':s.guardianNeeded?'법정대리인 동의 필요':'현재 구독 불가';
- $('footnote').textContent=allow?'카드 등록 후 최종 결제 버튼을 눌러야 청구돼요.':canStart?'휴대폰 본인인증으로 성인 여부를 확인해요. 미성년자는 법정대리인 동의 확인이 필요해요. 인증만으로는 결제되지 않아요.':mail?'아래에서 가입 이메일을 인증해 주세요.':s.guardianNeeded?'법정대리인 동의가 확인되면 결제를 진행할 수 있어요.':s.approved?'지금은 신규 구독이 열려 있지 않아요.':'현재 이 계정에 필요한 본인인증을 이용할 수 없어요.';
+ $('footnote').textContent=s.checkoutPaused?'현재 신규 구독은 일시 중단됐어요. 무료 기능은 계속 사용할 수 있어요.':allow?'카드 등록 후 최종 결제 버튼을 눌러야 청구돼요.':canStart?'휴대폰 본인인증으로 성인 여부를 확인해요. 미성년자는 법정대리인 동의 확인이 필요해요. 인증만으로는 결제되지 않아요.':mail?'아래에서 가입 이메일을 인증해 주세요.':s.guardianNeeded?'법정대리인 동의가 확인되면 결제를 진행할 수 있어요.':s.approved?'지금은 신규 구독이 열려 있지 않아요.':'현재 이 계정에 필요한 본인인증을 이용할 수 없어요.';
  if(showPlan||card)$('hold').hidden=true;
  $('historyHelp').hidden=!s.orders.length&&!s.pending&&!s.active&&!s.uncertain&&!s.renew;
  $('sync').textContent=idle?'구독 상태 새로고침':'결제 상태 다시 확인';
@@ -83,7 +83,7 @@ async function finishIdentity(id){
  forgetIdentity();
  if(result.guardianNeeded)return '본인인증이 끝났어요. 보호자 동의 안내를 확인해 주세요.';
  if(!result.verified)fail('인증 결과를 다시 확인해 주세요.');
- return '인증 완료. 카드 소유자 이름을 확인하고 구독하기를 눌러 주세요.'
+ return '인증을 마쳤어요. 구독하기를 눌러 약관을 확인해 주세요.'
 }
 action('spIdRetry',()=>finishIdentity(readIdentity()));
 async function identify(){
@@ -97,7 +97,27 @@ async function identify(){
  if(r.code){forgetIdentity();fail('본인인증이 완료되지 않았어요. 결제되지 않았습니다.')}
  return finishIdentity(r.identityVerificationId)
 }
-action('issue',async()=>{
+const modal=$('purchase');
+function resetAgreement(){ $('terms').checked=$('renew').checked=false }
+$('decline').onclick=()=>{resetAgreement();modal.close()};
+modal.oncancel=resetAgreement;
+$('issue').onclick=()=>{
+ if(busy||!state||$('issue').disabled||modal.open||$('offer').hidden)return;
+ if(!state.ready&&state.canIdentify&&state.verified&&!state.guardianNeeded)return run(identify);
+ if(!state.ready)return;
+ resetAgreement();
+ const recurring=state.mode==='public';
+ $('chargeTerms').textContent=recurring?'오늘 9,900원, 이후 해지할 때까지 30일마다 9,900원이 결제됩니다. 다음 결제 전에 구독을 해지할 수 있어요.':'오늘 9,900원 한 번만 결제합니다. 자동 갱신은 없습니다.';
+ $('stepInfo').textContent='동의하면 KPN 카드 등록창이 열려요. 등록 후 최종 결제를 눌러야 청구돼요.';
+ $('terms').required=true;$('renew').required=recurring;$('name').required=true;
+ modal.showModal()
+};
+$('acceptForm').onsubmit=e=>{
+ e.preventDefault();
+ if(!modal.open||busy||!state?.ready||!$('terms').checked||state.mode==='public'&&!$('renew').checked)return;
+ if(!$('name').value.trim()){$('name').focus();return}
+ modal.close();
+ return run(async()=>{
  if(!state||state.active||state.pending||state.issue||state.renew||state.uncertain)fail('구독 상태를 확인해 주세요.');
  if(!$('terms').checked||state.mode==='public'&&!$('renew').checked)fail('필수 동의 두 항목을 확인해 주세요.');
  if(!state.ready&&state.canIdentify&&state.verified&&!state.guardianNeeded)return identify();
@@ -105,13 +125,13 @@ action('issue',async()=>{
  const name=$('name').value.trim();
  if(!name)fail('카드 소유자 이름을 입력해 주세요.');
  if(!window.PortOne)await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://cdn.portone.io/v2/browser-sdk.js';script.onload=resolve;script.onerror=()=>reject(Error('결제창 로드 실패'));document.head.append(script)});
- const q=await api('/intent',{name,price:9900,mode:state.mode,policy:state.policy,terms:true,renew:state.mode==='public'});
+ const q=await api('/intent',{noticeVersion:'sp-notice-v1',name,price:9900,mode:state.mode,policy:state.policy,terms:true,renew:state.mode==='public'});
  sessionStorage.setItem(reference,q.issueId);
  const r=await window.PortOne.requestIssueBillingKey({...q,redirectUrl:location.origin+location.pathname});
  if(r===undefined)return;
  if(r.code){await api('/reset',{issueId:q.issueId});fail('카드 등록이 완료되지 않았습니다.')}
  receive(r.billingKey,q.issueId);return '카드 등록 완료. 아직 결제하지 않았습니다.'
-});
+})};
 action('discard',async()=>{await api('/reset',{issueId:state.issue});card=null;sessionStorage.removeItem(reference);return '등록 절차를 종료했어요. 포트원에 발급된 키는 삭제되지 않아요.'});
 $('backCard').onclick=$('discard').onclick;
 action('pay',async()=>{
