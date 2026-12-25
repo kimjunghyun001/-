@@ -114,11 +114,11 @@ function spIdentityConfig(env){
  const channel=env.PORTONE_IDENTITY_CHANNEL_KEY;
  return !!(env.PORTONE_API_SECRET&&env.PORTONE_STORE_ID&&/^channel-key-[A-Za-z0-9_-]+$/.test(channel||'')&&channel!==env.PORTONE_CHANNEL_KEY&&channel!==env.PORTONE_KPN_TEST_CHANNEL_KEY)
 }
-function spIdEligible(s){
- return !!(s?.verified&&!s.approved&&(!s.review||s.review==='none'||s.review==='pending')&&!s.audit?.length&&!s.spGuardian)
+function spIdEligible(s,payer=false){
+ return !!(s?.verified&&!s.approved&&(!s.review||s.review==='none'||s.review==='pending')&&!s.audit?.length&&(payer||!s.spGuardian))
 }
 export function spIdView(s,env){
- return {canIdentify:spIdentityConfig(env)&&spIdEligible(s),guardianNeeded:!!s?.spGuardian&&!s.approved}
+ return {canPayForStudent:spIdentityConfig(env)&&spIdEligible(s,true),canIdentify:spIdentityConfig(env)&&spIdEligible(s),guardianNeeded:!!s?.spGuardian&&!s.approved}
 }
 function spAdult(birth,now){
  if(typeof birth!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(birth))return null;
@@ -128,25 +128,28 @@ function spAdult(birth,now){
  return birth<=String(Number(today.slice(0,4))-19)+today.slice(4)
 }
 export function spIdentityFlow(env,change=mutate,http=fetch){
- const guard=(s,u)=>{
-  if(!spIdentityConfig(env)||!spIdEligible(s)||s.owner!==hash(String(u.id),emailOf(u.email)))fail('계정과 이메일 인증 상태를 다시 확인해 주세요.',403)
+ const guard=(s,u,payer)=>{
+  if(!spIdentityConfig(env)||!spIdEligible(s,payer)||s.owner!==hash(String(u.id),emailOf(u.email)))fail('계정과 이메일 인증 상태를 다시 확인해 주세요.',403)
  };
- async function begin(u){
+ async function begin(u,proof=null){
   return change(String(u.id),s=>{
-   guard(s,u);enqueueReview(s);
+   guard(s,u,!!proof);enqueueReview(s);
+   if(proof&&(!/^[a-f0-9]{64}$/.test(proof)||typeof proof!=='string'))fail('보호자 인증을 다시 시작하세요.');
+   
    const t=Date.now(),recent=(s.spIdTimes||[]).filter(n=>n>t-3600000);
    if(recent.length>=5||recent.at(-1)>t-30000)fail('잠시 후 다시 시도해 주세요. 30초 간격으로 시간당 5회까지 가능해요.',429);
    s.spIdTimes=[...recent,t];
    const id='spiv'+ref(),customerId='sp'+ref();
-   s.spId={id,customerId,at:t,request:s.request,channel:env.PORTONE_IDENTITY_CHANNEL_KEY,store:env.PORTONE_STORE_ID,checks:0};
+   s.spId={proof:proof?hash(proof):null,id,customerId,at:t,request:s.request,channel:env.PORTONE_IDENTITY_CHANNEL_KEY,store:env.PORTONE_STORE_ID,checks:0};
    return {identityVerificationId:id,storeId:s.spId.store,channelKey:s.spId.channel,customer:{customerId}}
   })
  }
- async function complete(u,id){
+ async function complete(u,id,proof){
   const uid=String(u.id);
   const current=s=>{
-   guard(s,u);
    const x=s.spId;
+   guard(s,u,!!x?.proof);
+   if(x?.proof&&x.proof!==hash(proof))fail('인증을 시작한 창에서 다시 시도하세요.',403);
    if(!x||x.id!==id||x.request!==s.request||x.channel!==env.PORTONE_IDENTITY_CHANNEL_KEY||x.store!==env.PORTONE_STORE_ID||Date.now()-x.at>=600000)fail('인증 요청이 만료됐어요. 다시 시작해 주세요.',409);
    return x
   };
@@ -160,6 +163,13 @@ export function spIdentityFlow(env,change=mutate,http=fetch){
   return change(uid,s=>{
    current(s);delete s.spId;
    if(!adult){s.spGuardian=true;return {guardianNeeded:true}}
+   if(x.proof){
+    const name=r.verifiedCustomer.name;
+    if(typeof name!=='string'||!name.trim())fail('본인인증 이름을 확인할 수 없습니다.',403);
+    s.spGuardian=true;s.payer={proof:x.proof,evidence:x.id,request:x.request,at:Date.now(),channel:x.channel,store:x.store,
+     nameHash:hash(x.id,name.trim().normalize('NFC').replace(/\s/g,''))};
+    return {verified:true,payer:true}
+   }
    review(s,'adult',x.id);
    return {verified:true}
   })
@@ -249,8 +259,8 @@ function check(s,input,now){
 function review(s,decision,evidence){
  if(!s.verified||!s.request||!['adult','guardian','reject','revoke'].includes(decision))fail('인증과 검토 요청을 먼저 확인하세요.');
  if(!/^[a-zA-Z0-9_-]{5,64}$/.test(evidence))fail('개인정보가 없는 내부 기록번호를 입력하세요.');
- if(decision==='revoke'?!s.approved:s.review!=='pending') fail('현재 검토 상태와 맞지 않습니다.');
- s.review=decision;s.approved=['adult','guardian'].includes(decision);s.reviewTime=Date.now();
+ if(decision==='revoke'?(!s.approved&&!s.payer):s.review!=='pending') fail('현재 검토 상태와 맞지 않습니다.');
+ delete s.payer;delete s.spId;s.review=decision;s.approved=['adult','guardian'].includes(decision);s.reviewTime=Date.now();
  s.audit=[...(s.audit||[]),{decision,evidence,at:s.reviewTime,request:s.request}].slice(-20);
  delete s.issue;delete s.checked;delete s.consent;
 }

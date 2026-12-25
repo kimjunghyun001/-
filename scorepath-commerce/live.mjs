@@ -75,11 +75,18 @@ export function engine(db,env=process.env,http=fetch){
  const allowed=(g,u)=>ready&&eligible(g)&&g.owner===owner(u)&&(mode==='public'||(!!g.ref&&g.ref===env.SCOREPATH_PILOT_REF));
  const cid=uid=>'SP'+digest(uid,store).slice(0,24);
 
- function view(s,g,u){
+ function payerValid(g,u,proof){
+  const p=g.payer;
+  return !!(ready&&mode==='public'&&g.spGuardian&&g.review==='pending'&&g.owner===owner(u)&&
+   spIdView(g,env).canPayForStudent&&p?.request&&p.request===g.request&&p.channel===env.PORTONE_IDENTITY_CHANNEL_KEY&&p.store===store&&
+   p.at<=Date.now()&&Date.now()-p.at<600000&&typeof proof==='string'&&/^[a-f0-9]{64}$/.test(proof)&&p.proof===digest(proof))
+ }
+ function view(s,g,u,proof){
+  const payerReady=payerValid(g,u,proof)&&(s.usedPayer!==g.payer.evidence||s.intent?.payerId===g.payer.evidence&&s.intent.until>Date.now());
   const p=current(s);
   // sp-flow-v2
   const identityAvailable=ready&&mode==='public'&&!!spIdView({verified:1},env).canIdentify;
-  return {identityAvailable,checkoutPaused:!ready,...(ready&&mode==='public'?spIdView(g,env):{}),price,policy,mode:mode==='pilot'?'pilot':'public',ready:allowed(g,u),reviewPending:g.review==="pending",verified:!!g.verified,approved:eligible(g),ref:g.ref,
+  return {identityAvailable,checkoutPaused:!ready,...(ready&&mode==='public'?spIdView(g,env):{}),price,policy,mode:mode==='pilot'?'pilot':'public',payerReady,ready:allowed(g,u)||payerReady,reviewPending:g.review==="pending",verified:!!g.verified,approved:eligible(g),ref:g.ref,
    active:entitled(s),end:s.end||null,renew:s.next?.status==='SCHEDULED',issue:s.intent?.until>Date.now()?s.intent.issue:null,
    pending:!!s.pending,uncertain:!!s.next&&s.next.status!=='SCHEDULED',last:p?.id,
    orders:(s.orders||[]).slice(-12).reverse().map(({id,status,paidAt,pilot,refund,created})=>({id,status,paidAt,pilot,refund,created}))}
@@ -87,13 +94,18 @@ export function engine(db,env=process.env,http=fetch){
  async function start(uid,u,b){
   return db.locked(uid,async(s,save)=>{
    const g=await db.check(uid);
-   if(!allowed(g,u))fail('이 계정은 현재 실결제 대상이 아닙니다.',403);
+   const payer=payerValid(g,u,b?.proof)&&g.payer.evidence!==s.usedPayer;
+   if(!allowed(g,u)&&!payer)fail('이 계정은 현재 실결제 대상이 아닙니다.',403);
    if(!b||b.noticeVersion!=='sp-notice-v1'||b.policy!==policy||b.price!==price||b.mode!==mode||b.terms!==true||b.renew!==(mode==='public'))fail('결제 조건을 다시 확인하세요.',400);
    if(s.intent?.until<=Date.now())delete s.intent;
    if(uncertain(s)||entitled(s)||s.closing)fail('기존 구독 또는 처리 중인 요청을 먼저 확인하세요.');
    const fullName=String(b.name||'').trim();
    if(!fullName||fullName.length>100||/[\x00-\x1f]/.test(fullName))fail('카드 소유자 이름을 확인하세요.',400);
-   s.intent={noticeVersion:b.noticeVersion,noticeAcceptedAt:Date.now(),termsAccepted:true,recurringAccepted:b.renew,issue:id(),until:Date.now()+600000,mode,policy,price,at:Date.now(),review:g.request,owner:g.owner};
+   if(payer){
+    if(b.guardianConsent!=='sp-guardian-v1'||g.payer.nameHash!==digest(g.payer.evidence,fullName.normalize('NFC').replace(/\s/g,'')))fail('법정대리인 동의와 인증한 분의 카드 명의자 이름을 확인하세요.',403);
+    s.usedPayer=g.payer.evidence
+   }
+   s.intent={...(payer?{payerId:g.payer.evidence,guardianConsent:b.guardianConsent,payerVerifiedAt:g.payer.at}:{}),noticeVersion:b.noticeVersion,noticeAcceptedAt:Date.now(),termsAccepted:true,recurringAccepted:b.renew,issue:id(),until:Date.now()+600000,mode,policy,price,at:Date.now(),review:g.request,owner:g.owner};
    await save();
    return {storeId:store,channelKey:channel,billingKeyMethod:'CARD',issueId:s.intent.issue,issueName:orderName,customer:{customerId:cid(uid),fullName}}
   })
@@ -105,7 +117,11 @@ export function engine(db,env=process.env,http=fetch){
   // SP_RENEW_REVIEW_V1
   const access=await db.check(uid);
   const consent=s.orders?.find(p=>p.id===s.first)?.consent;
-  if(!eligible(access)||!consent?.review||!consent.owner||consent.mode!=='public'||consent.review!==access.request||consent.owner!==access.owner){
+  const renewalOk=consent?.payerId?
+   access.verified&&access.spGuardian&&access.review==='pending'&&!access.audit?.length&&access.payer?.evidence===consent.payerId&&
+   consent.guardianConsent==='sp-guardian-v1'&&consent.termsAccepted&&consent.recurringAccepted&&consent.price===price&&consent.policy===policy:
+   eligible(access);
+  if(!renewalOk||!consent?.review||!consent.owner||consent.mode!=='public'||consent.review!==access.request||consent.owner!==access.owner){
    s.auto=false;delete s.cipher;s.renewalBlocked='eligibility';await save();return
   }
   const k=vault(key,uid,s.cipher,true),pid=id();
@@ -178,12 +194,13 @@ export function engine(db,env=process.env,http=fetch){
  async function charge(uid,u,b){
   return db.locked(uid,async(s,save)=>{
    const g=await db.check(uid),intent=s.intent,k=b.billingKey;
-   if(!allowed(g,u)||!intent||intent.issue!==b.issueId||intent.until<=Date.now()||intent.mode!==mode||intent.review!==g.request||intent.owner!==g.owner||intent.noticeVersion!=='sp-notice-v1'||intent.policy!==policy||b.charge!==price||s.pending||s.next||entitled(s)||s.closing)fail('결제 동의 또는 계정 상태를 다시 확인하세요.',403);
+   const authorized=a=>intent?.payerId?payerValid(a,u,b.proof)&&a.payer.evidence===intent.payerId&&intent.guardianConsent==='sp-guardian-v1':allowed(a,u);
+   if(!authorized(g)||!intent||intent.issue!==b.issueId||intent.until<=Date.now()||intent.mode!==mode||intent.review!==g.request||intent.owner!==g.owner||intent.noticeVersion!=='sp-notice-v1'||intent.policy!==policy||b.charge!==price||s.pending||s.next||entitled(s)||s.closing)fail('결제 동의 또는 계정 상태를 다시 확인하세요.',403);
    if(typeof k!=='string'||!/^billing-key-[a-zA-Z0-9_-]{1,220}$/.test(k))fail('카드 등록 응답이 올바르지 않습니다.');
    const card=await api('/billing-keys/'+enc(k));
    if(card.billingKey!==k||card.status!=='ISSUED'||card.storeId!==store||card.channels?.length!==1||!live(card.channels[0])||card.customer?.id!==cid(uid)||card.issueId!==intent.issue)fail('상점·카드 등록 내역이 일치하지 않아 결제를 중단했습니다.',403);
    const latest=await db.check(uid);
-   if(!allowed(latest,u)||latest.request!==intent.review||intent.until<=Date.now())fail('승인 상태가 변경됐습니다.',403);
+   if(!authorized(latest)||latest.request!==intent.review||intent.until<=Date.now())fail('승인 상태가 변경됐습니다.',403);
    const pid=id();s.mailOwner=intent.owner;s.pending=s.first=pid;s.orders??=[];s.auto=mode==='public';
    if(s.auto)s.cipher=vault(key,uid,k);
    s.orders.push({id:pid,status:'PENDING',pilot:!s.auto,created:Date.now(),consent:intent});
@@ -213,7 +230,7 @@ export function engine(db,env=process.env,http=fetch){
   })
  }
  return {ready,mode,start,charge,sync,refund,entitled,stop,
-  status:async u=>{const uid=String(u.id);return view(await db.read(uid),await db.check(uid),u)}}
+  status:async (u,proof)=>{const uid=String(u.id);return view(await db.read(uid),await db.check(uid),u,proof)}}
 }
 export function installLive(app,auth,bcrypt,Webhook){
  const db=database(),pay=engine(db),env=process.env;
@@ -230,8 +247,9 @@ export function installLive(app,auth,bcrypt,Webhook){
    res.json(await fn(String(u.id),u,req.body||{},req)||{ok:true})
   }catch(e){err(res,e)}
  });
- route('',async(_,u)=>{
-  const status=await pay.status(u);
+ route('',async(_,u,b,req)=>{
+  const status=await pay.status(u,req.get('x-sp-payer'));
+  if(status.payerReady)return status;
   if(status.ready&&!status.active)status.holderHint=String(u.name||'').trim().slice(0,100);
   return status
  });
@@ -239,13 +257,20 @@ export function installLive(app,auth,bcrypt,Webhook){
  const identity=spIdentityFlow(env);
  const idAction=fn=>async(uid,u,b)=>{
   if(!pay.ready||pay.mode!=='public')fail('현재 구독을 시작할 수 없어요.',403);
-  try{return await fn(u,b)}catch(e){if(e.safe)fail(e.message,e.status);throw e}
+  try{return await db.locked(uid,async s=>{
+   if(entitled(s)||s.pending||s.next||s.closing||s.intent?.until>Date.now())fail('진행 중인 구독 또는 결제를 확인하세요.');
+   return fn(u,b)
+  })}catch(e){if(e.safe)fail(e.message,e.status);throw e}
  };
  route('/identity/start',idAction((u,b)=>{
   if(b?.confirm!==true)fail('본인인증 안내를 확인해 주세요.',400);
+  if(b.payer===true){
+   if(!b.proof||b.guardianConsent!=='sp-guardian-v1'||b.policy!==policy||b.price!==price||b.renew!==true||b.terms!==true)fail('보호자 동의 내용을 확인해 주세요.',400);
+   return identity.begin(u,b.proof)
+  }
   return identity.begin(u)
  }));
- route('/identity/finish',idAction((u,b)=>identity.complete(u,b?.identityVerificationId)));
+ route('/identity/finish',idAction((u,b)=>identity.complete(u,b?.identityVerificationId,b?.proof)));
 
  route('/intent',async(uid,u,b)=>{
   if(app.locals.scorePathCommerceHasPaid?.(uid))fail('기존 이용권이 있습니다. 만료 후 다시 시도하세요.');

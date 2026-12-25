@@ -3,12 +3,15 @@
 const $=id=>document.getElementById(id),say=t=>$('notice').textContent=t;
 const query=new URLSearchParams(location.search);
 if(location.search)history.replaceState(null,'',location.pathname);
-let state,card=null,busy=false;
+let state,card=null,busy=false,family=false;
+const proofKey='sp-payer-v1';
+function proof(){try{return sessionStorage.getItem(proofKey)||''}catch{return ''}}
 // sp-flow-v2
 function stopReason(s){
  if(s.checkoutPaused)return '신규 구독이 잠시 중단됐어요.';
  if(!s.verified&&!s.ready)return '가입 이메일을 먼저 인증해 주세요.';
  if(s.ready)return '';
+ if(s.guardianNeeded&&s.canPayForStudent)return '';
  if(s.guardianNeeded)return '이 계정은 법정대리인 동의 확인이 필요해요. 아직 청구되지 않았어요.';
  if(s.canIdentify&&!s.approved)return '';
  if(!s.approved&&s.identityAvailable===false)return '현재 서비스에서 신규 본인인증을 지원하지 않아 카드 등록을 시작할 수 없어요.';
@@ -17,7 +20,7 @@ function stopReason(s){
 const reference='scorepath-issue-v1';
 const fail=t=>{throw Error(t)};
 async function api(path='',data){
- const r=await fetch('/api/sp-pay'+path,{method:data?'POST':'GET',headers:{'Content-Type':'application/json','x-sp-pay':'1'},body:data?JSON.stringify(data):undefined,cache:'no-store',credentials:'same-origin'});
+ const r=await fetch('/api/sp-pay'+path,{method:data?'POST':'GET',headers:{'Content-Type':'application/json','x-sp-pay':'1',...(proof()?{'x-sp-payer':proof()}:{})},body:data?JSON.stringify(data):undefined,cache:'no-store',credentials:'same-origin'});
  if(r.status===401){$('panel').hidden=true;fail('홈에서 로그인 후 다시 열어 주세요.')}
  const d=await r.json();if(!r.ok)fail(d.error||'다시 확인하세요.');return d
 }
@@ -43,7 +46,7 @@ function draw(s){
  $('why').textContent=s.pending?'승인 결과 확인 전에는 결제를 다시 시도할 수 없습니다.':s.uncertain?'갱신 예약 상태 확인이 필요합니다. 고객지원에 문의하세요.':s.issue?card?'등록한 카드로 결제하거나 등록 절차를 종료하세요.':'미완료된 등록이 있습니다. 다시 시작하려면 등록을 종료하세요.':!s.approved?'구독을 시작하려면 아래 안내를 확인해 주세요.':'현재 이 계정의 신규 결제는 열려 있지 않습니다.';
  const idle=!s.active&&!s.pending&&!s.uncertain&&!s.renew&&!s.issue;
  const display=idle&&!pilot;
- const canStart=display&&s.verified&&!s.approved&&!s.ready&&!!s.canIdentify&&!s.guardianNeeded;
+ const canStart=display&&!s.ready&&(s.canIdentify||s.canPayForStudent);
  const mail=display&&!s.verified&&!s.ready;
  const showPlan=display||(pilot&&allow&&!s.issue);
  $('banner').hidden=showPlan;
@@ -56,10 +59,11 @@ function draw(s){
  $('agreements').hidden=!!reason;
  $('holder').hidden=$('provider').hidden=!!reason;
  if(allow&&!$('name').value&&s.holderHint)$('name').value=s.holderHint;
+ $('family').hidden=!(showPlan&&!s.ready&&!s.guardianNeeded&&s.canPayForStudent);
  $('issue').hidden=mail;
  $('issue').disabled=!showPlan;
- $('issue').textContent=reason?'구독 조건 보기':pilot?'카드 등록하기':'구독하기';
- $('footnote').textContent=reason||'카드 등록 후 최종 결제를 누르면 청구돼요.';
+ $('issue').textContent=reason?'구독 조건 보기':s.guardianNeeded?(s.payerReady?'보호자 카드 등록':'보호자가 직접 구독하기'):pilot?'카드 등록하기':'구독하기';
+ $('footnote').textContent=reason||(s.guardianNeeded?'보호자에게 이 화면을 보여 주세요. 본인인증과 결제는 보호자가 직접 진행해 주세요.':'카드 등록 후 최종 결제를 누르면 청구돼요.');
  if(showPlan||card)$('hold').hidden=true;
  $('historyHelp').hidden=!s.orders.length&&!s.pending&&!s.active&&!s.uncertain&&!s.renew;
  $('sync').textContent=idle?'구독 상태 새로고침':'결제 상태 다시 확인';
@@ -90,18 +94,23 @@ function readIdentity(){try{return sessionStorage.getItem(identityStorage)}catch
 function forgetIdentity(){try{sessionStorage.removeItem(identityStorage)}catch{}}
 async function finishIdentity(id){
  if(!id||id!==readIdentity())fail('인증을 시작한 창에서 다시 시도해 주세요.');
- const result=await api('/identity/finish',{identityVerificationId:id});
+ const result=await api('/identity/finish',{identityVerificationId:id,proof:proof()});
  forgetIdentity();
- if(result.guardianNeeded)return '본인인증이 끝났어요. 보호자 동의 안내를 확인해 주세요.';
+ if(result.guardianNeeded)return '보호자가 직접 구독하기를 눌러 성인 법정대리인이 진행해 주세요.';
+ if(result.payer)return '보호자 인증 완료. 10분 안에 카드 등록과 결제를 마쳐 주세요.';
  if(!result.verified)fail('인증 결과를 다시 확인해 주세요.');
  return '인증을 마쳤어요. 구독하기를 눌러 약관을 확인해 주세요.'
 }
 action('spIdRetry',()=>finishIdentity(readIdentity()));
 async function identify(){
- if(!state?.canIdentify)fail('구독 상태를 새로고침해 주세요.');
+ if(!(family?state?.canPayForStudent:state?.canIdentify))fail('구독 상태를 새로고침해 주세요.');
  if(!window.PortOne)await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://cdn.portone.io/v2/browser-sdk.js';script.onload=resolve;script.onerror=()=>reject(Error('본인인증 창을 열 수 없어요.'));document.head.append(script)});
  if(typeof window.PortOne?.requestIdentityVerification!=='function')fail('인증 창을 열 수 없어요. 새로고침해 주세요.');
- const q=await api('/identity/start',{confirm:true});
+ if(family){
+  const bytes=crypto.getRandomValues(new Uint8Array(32));
+  sessionStorage.setItem(proofKey,Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join(''))
+ }else sessionStorage.removeItem(proofKey);
+ const q=await api('/identity/start',{confirm:true,...(family?{payer:true,proof:proof(),terms:true,renew:true,policy:state.policy,price:9900,guardianConsent:'sp-guardian-v1'}:{})});
  sessionStorage.setItem(identityStorage,q.identityVerificationId);
  const r=await window.PortOne.requestIdentityVerification({...q,redirectUrl:location.origin+location.pathname+'?spiv=1'});
  if(r===undefined)return '';
@@ -109,25 +118,32 @@ async function identify(){
  return finishIdentity(r.identityVerificationId)
 }
 const modal=$('purchase');
-function resetAgreement(){ $('terms').checked=$('renew').checked=false }
+function resetAgreement(){ $('payer').checked=false; $('terms').checked=$('renew').checked=false }
 $('decline').onclick=()=>{resetAgreement();modal.close()};
 modal.oncancel=resetAgreement;
-$('issue').onclick=()=>{
+$('family').onclick=()=>openPurchase(true);
+$('issue').onclick=()=>openPurchase(false);
+function openPurchase(requestFamily){
  if(busy||!state||$('issue').disabled||modal.open||$('offer').hidden)return;
  const reason=stopReason(state);
+ family=!!(requestFamily||state.payerReady||state.guardianNeeded&&!state.ready);
+ $('payerLine').hidden=!family;$('payer').required=family;
+ $('purchaseTitle').textContent=family?'보호자가 직접 구독하기':'스코어패스 Pro 구독';
+ if(family)$('name').value='';
  $('accept').hidden=!!reason;
  $('decline').textContent=reason?'닫기':'취소';
  $('accept').textContent=state.ready?'동의하고 카드 등록':'동의하고 본인인증';
  resetAgreement();
  const recurring=state.mode==='public';
  $('chargeTerms').textContent=recurring?'오늘 9,900원, 이후 해지할 때까지 30일마다 9,900원이 결제됩니다. 다음 결제 전에 구독을 해지할 수 있어요.':'오늘 9,900원 한 번만 결제합니다. 자동 갱신은 없습니다.';
- $('stepInfo').textContent=reason||(state.ready?'동의하면 KPN 카드 등록창이 열려요. 등록 후 최종 결제를 눌러야 청구돼요.':'휴대폰으로 본인인증 후 결제 가능한 경우 KPN 카드 등록창으로 이어집니다. 최종 결제 전에는 청구되지 않아요.');
+ $('stepInfo').textContent=reason||(family&&!state.ready?'보호자 본인이 이름을 입력하고 휴대폰 인증 후 본인 카드로 결제해 주세요.':state.ready?'동의하면 KPN 카드 등록창이 열려요. 등록 후 최종 결제를 눌러야 청구돼요.':'휴대폰으로 본인인증 후 결제 가능한 경우 KPN 카드 등록창으로 이어집니다. 최종 결제 전에는 청구되지 않아요.');
  $('terms').required=true;$('renew').required=recurring;$('name').required=true;
  modal.showModal()
 };
 $('acceptForm').onsubmit=e=>{
  e.preventDefault();
  if(!modal.open||busy||!state||stopReason(state)||!$('terms').checked||state.mode==='public'&&!$('renew').checked)return;
+ if(family&&!$('payer').checked)return;
  if(!$('name').value.trim()){$('name').focus();return}
  modal.close();
  return run(async()=>{
@@ -138,7 +154,7 @@ $('acceptForm').onsubmit=e=>{
   const msg=await identify();
   if(!msg)return '';
   const next=await api();
-  if(!next.ready||next.guardianNeeded)return stopReason(next)||msg;
+  if(!next.ready||!!next.payerReady!==family)return stopReason(next)||msg;
   if(!before.ref||next.ref!==before.ref||next.mode!==before.mode||next.policy!==before.policy||next.price!==9900||next.checkoutPaused)fail('계정 또는 구독 조건이 바뀌었어요. 조건을 다시 확인해 주세요.');
   state=next;
  }
@@ -147,8 +163,8 @@ $('acceptForm').onsubmit=e=>{
  if(!name)fail('카드 소유자 이름을 입력해 주세요.');
  if(!window.PortOne)await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://cdn.portone.io/v2/browser-sdk.js';script.onload=resolve;script.onerror=()=>reject(Error('결제창 로드 실패'));document.head.append(script)});
  const latest=await api();
- if(!latest.ready||latest.checkoutPaused||latest.active||latest.renew||latest.issue||latest.uncertain||latest.pending||latest.guardianNeeded||latest.ref!==state.ref||latest.mode!==state.mode||latest.policy!==state.policy||latest.price!==9900)fail('구독 상태가 변경됐어요. 다시 확인해 주세요.');
- const q=await api('/intent',{noticeVersion:'sp-notice-v1',name,price:9900,mode:state.mode,policy:state.policy,terms:true,renew:state.mode==='public'});
+ if(!latest.ready||latest.checkoutPaused||latest.active||latest.renew||latest.issue||latest.uncertain||latest.pending||!!latest.payerReady!==family||latest.ref!==state.ref||latest.mode!==state.mode||latest.policy!==state.policy||latest.price!==9900)fail('구독 상태가 변경됐어요. 다시 확인해 주세요.');
+ const q=await api('/intent',{...(family?{proof:proof(),guardianConsent:'sp-guardian-v1'}:{}),noticeVersion:'sp-notice-v1',name,price:9900,mode:state.mode,policy:state.policy,terms:true,renew:state.mode==='public'});
  sessionStorage.setItem(reference,q.issueId);
  const r=await window.PortOne.requestIssueBillingKey({...q,redirectUrl:location.origin+location.pathname});
  if(r===undefined)return;
@@ -159,8 +175,8 @@ action('discard',async()=>{await api('/reset',{issueId:state.issue});card=null;s
 $('backCard').onclick=$('discard').onclick;
 action('pay',async()=>{
  if(!state.ready||!card||state.issue!==card.issueId)fail('등록을 다시 확인하세요.');
- const payload={...card,charge:9900};card=null;$('confirm').hidden=true;
- const r=await api('/pay',payload);return r.paid?'9,900원 승인 확인. 아래에서 결제 내역을 확인하세요.':'미승인 또는 처리 중입니다. 아래에서 내역을 확인하세요.'
+ const payload={...card,proof:proof(),charge:9900};card=null;$('confirm').hidden=true;
+ const r=await api('/pay',payload);sessionStorage.removeItem(proofKey);return r.paid?'9,900원 승인 확인. 아래에서 결제 내역을 확인하세요.':'미승인 또는 처리 중입니다. 아래에서 내역을 확인하세요.'
 });
 async function emailAction(path,body){
  const r=await fetch('/api/scorepath-commerce/preflight/'+path,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-scorepath-check':'1'},body:JSON.stringify(body)});
