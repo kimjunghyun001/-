@@ -1,39 +1,34 @@
 <!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>스코어패스 | 구독 및 결제 관리</title>
-<script src="/sp-pay.js?v=fast4" defer></script>
+<script src="/sp-pay.js?v=pro5" defer></script>
 <style>
 *{box-sizing:border-box}body{background:#f4f6fb;color:#182840;max-width:590px;margin:auto;padding:22px 15px 75px;font:16px/1.58 system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}section,header{background:#fff;border-radius:18px;border:1px solid #d9e3f1;margin:14px 0;padding:22px}header{background:#142e52;color:white}header b{color:#7cebd8}a{color:#124caa}h1{font-size:28px;margin:9px 0}h2{font-size:19px;margin:0 0 10px}p{margin:8px 0}label{display:block;margin-top:14px}input[type=text]{padding:11px;border:1px solid #8fa5bf;border-radius:8px;font:inherit;width:100%}button{display:block;cursor:pointer;width:100%;background:#2159cf;color:white;border:none;border-radius:11px;padding:13px;font:inherit;font-weight:bold;margin:10px 0}[hidden]{display:none}button.alt{color:#204374;background:#e9f0fc}button:disabled{opacity:.6;cursor:wait}#notice{position:sticky;top:4px;z-index:3;background:#ffedc5;color:#642e00;padding:12px;border-radius:9px}#notice:empty{display:none}small{color:#566783}code{font-size:13px}
-#idMessage{background:#eef4ff;padding:14px;border-radius:10px}#emailCode{font-size:21px;letter-spacing:.15em}button:disabled{opacity:.55}#offer label{margin-bottom:12px}#confirm{border-color:#5284e0}button:focus-visible{outline:3px solid #122c53;outline-offset:3px}</style></head><body>
+#idMessage{background:#eef4ff;padding:14px;border-radius:10px}#emailCode{font-size:21px;letter-spacing:.15em}button:disabled{opacity:.55}#offer label{margin-bottom:12px}#confirm{border-color:#5284e0}button:focus-visible{outline:3px solid #122c53;outline-offset:3px}body{max-width:520px;color:#162644;background:#f4f7fc;padding-top:clamp(16px,4vh,44px)}#offer{padding:clamp(18px,5vw,32px);box-shadow:0 9px 30px #0e38700b}.brand{display:flex;align-items:center;gap:7px;font-size:19px;font-weight:750}.brand span{background:#275ae7;color:white;border-radius:10px;width:34px;text-align:center;line-height:34px}.brand b{color:#2159cf}h1{font-size:34px;letter-spacing:-1px}h1 small{font-size:16px;font-weight:500}ul{padding:15px 0;list-style:none;border-block:1px solid #e5eaf2;margin:12px 0}li{display:flex;align-items:center;gap:9px;margin:5px 0;font-size:15px}li:before{content:'✓';color:#1264dd;font-weight:800}li strong{margin-left:auto}#details,#footnote,.legal{font-size:13px;color:#51627b}.tick{display:flex;gap:9px;align-items:flex-start;font-size:14px;cursor:pointer}.tick input{accent-color:#2159cf;width:18px;height:18px;flex:none;margin:2px 0}#holder{font-size:14px}#name{margin-top:5px;font-size:16px}#issue{margin-top:18px}#issue:disabled{cursor:default}#footnote,.legal{text-align:center}.legal a{color:#536581}#provider{font-size:12px}</style></head><body>
 <a href="/">← 스코어패스 홈</a>
-<header><b>ScorePath · 구독 관리</b><h1>30일 이용권　9,900원</h1><p id="summary">이용권 상태를 확인하고 있어요.</p></header>
+<header id="banner"><b>ScorePath · 구독 관리</b><h1>30일 이용권　9,900원</h1><p id="summary">이용권 상태를 확인하고 있어요.</p></header>
 <p role="status" id="notice"></p>
 <main id="panel" hidden>
+<section id="offer" hidden>
+<div class="brand"><span>S</span> 스코어패스 <b>Pro</b></div>
+<h1>9,900원 <small id="period">/ 30일</small></h1>
+<ul><li>AI 기본 분석 <strong>하루 15회</strong></li><li>응용문제 생성 <strong>하루 2회</strong></li><li>문제 저장 <strong>무제한</strong></li><li>복습 기능 <strong>포함</strong></li></ul>
+<p id="details"></p>
+<div id="agreements">
+<label class="tick"><input id="terms" type="checkbox"><span><a target="_blank" rel="noopener" href="/legal/terms.html">이용약관</a> 및 <a target="_blank" rel="noopener" href="/legal/refund.html">환불 규정</a>에 동의합니다.</span></label>
+<label class="tick" id="renewLabel"><input id="renew" type="checkbox"><span>오늘 9,900원 결제 및 해지 전까지 30일마다 9,900원 자동결제에 동의합니다.</span></label>
+<label id="holder">카드 소유자 이름<input id="name" type="text" maxlength="100" autocomplete="cc-name" placeholder="카드 명의자 이름"></label>
+<small id="provider">이름은 카드 등록 시 포트원과 KPN에 전달돼요.</small>
+</div>
+<button id="issue">구독하기</button>
+<p id="footnote"></p>
+<div class="legal"><a href="/legal/privacy.html" target="_blank" rel="noopener">개인정보 처리방침</a> · <a href="/legal/subscription.html" target="_blank" rel="noopener">구독 안내</a></div>
+</section>
 <section id="emailStep" hidden>
 <h2>가입 이메일 인증</h2>
 <button id="sendCode" class="alt">인증번호 받기</button>
 <label>인증번호<input id="emailCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="숫자 6자리"></label>
 <button id="verifyCode">확인하고 계속하기</button>
 </section>
-<section id="spIdPanel" hidden>
-<h2>스코어패스 정기구독</h2>
-<p>AI 기본 분석 하루 15회 · 응용문제 하루 2회<br>무제한 문제 저장 · 복습 기능</p>
-<p>첫 결제 9,900원 · 이후 30일마다 자동결제<br>다음 결제 전에 언제든 해지할 수 있어요.</p>
-<div id="spIdStart" hidden>
-<p>처음 한 번 휴대폰으로 본인인증을 진행해 주세요. 인증만으로는 결제되지 않아요.</p>
-<small>포트원에서 확인한 생년월일로 만 19세 이상인지 확인해요. 미성년자는 법정대리인 동의 확인이 필요해요. <a href="/legal/privacy.html" target="_blank" rel="noopener">개인정보 안내</a></small>
-<button id="spIdentify">휴대폰 본인인증하고 계속하기</button>
-<button id="spIdRetry" class="alt" hidden>완료한 인증 다시 확인</button>
-</div>
-<p id="idMessage" hidden></p>
-</section>
-<section id="offer" hidden>
-<h2 id="title"></h2><p id="details"></p>
-<p><a href="/legal/terms.html" target="_blank" rel="noopener">약관</a> · <a href="/legal/privacy.html" target="_blank" rel="noopener">개인정보</a> · <a href="/legal/subscription.html" target="_blank" rel="noopener">구독 안내</a> · <a href="/legal/refund.html" target="_blank" rel="noopener">환불 정책</a></p>
-<label>카드 소유자 이름<input id="name" type="text" maxlength="100" autocomplete="name"></label>
-<small>이름은 카드 등록 시 포트원과 KPN에 전달됩니다. 카드 정보는 결제창에만 입력하세요.</small>
-<label><input id="terms" type="checkbox"> 약관·환불 규정과 이용 조건을 읽고 동의합니다.</label>
-<label id="renewLabel"><input id="renew" type="checkbox"> 지금 9,900원, 이후 해지 전까지 30일마다 9,900원 자동결제에 동의합니다.</label>
-<button id="issue">KPN 카드 등록하기</button>
-</section>
+<section id="spIdPanel" hidden><button id="spIdRetry" class="alt">완료한 본인인증 다시 확인</button></section>
 <section id="confirm" hidden><h2>최종 결제 확인</h2><p id="finalText"></p><button id="pay">9,900원 실제 결제</button><button id="backCard" class="alt">카드 등록 종료</button></section>
 <section id="hold" hidden><p id="why"></p><button id="discard" class="alt" hidden>진행 중인 카드 등록 종료</button></section>
 <section id="history"><h2>결제 내역</h2><div id="rows"></div>

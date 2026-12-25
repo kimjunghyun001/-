@@ -228,7 +228,11 @@ export function installLive(app,auth,bcrypt,Webhook){
    res.json(await fn(String(u.id),u,req.body||{},req)||{ok:true})
   }catch(e){err(res,e)}
  });
- route('',(_,u)=>pay.status(u));
+ route('',async(_,u)=>{
+  const status=await pay.status(u);
+  if(status.ready&&!status.active)status.holderHint=String(u.name||'').trim().slice(0,100);
+  return status
+ });
  // SP_IDENTITY_FLOW_V1
  const identity=spIdentityFlow(env);
  const idAction=fn=>async(uid,u,b)=>{
