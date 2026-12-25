@@ -109,6 +109,63 @@ function otpHash(s,code){
  if(!secret&&process.env.NODE_ENV==='production')fail('메일 인증 설정을 확인해 주세요.',503);
  return createHmac('sha256',secret||'local-test').update(JSON.stringify([s.owner,s.sent,code])).digest('hex')
 }
+// SP_IDENTITY_FLOW_V1
+function spIdentityConfig(env){
+ const channel=env.PORTONE_IDENTITY_CHANNEL_KEY;
+ return !!(env.PORTONE_API_SECRET&&env.PORTONE_STORE_ID&&/^channel-key-[A-Za-z0-9_-]+$/.test(channel||'')&&channel!==env.PORTONE_CHANNEL_KEY&&channel!==env.PORTONE_KPN_TEST_CHANNEL_KEY)
+}
+function spIdEligible(s){
+ return !!(s?.verified&&!s.approved&&(!s.review||s.review==='none'||s.review==='pending')&&!s.audit?.length&&!s.spGuardian)
+}
+export function spIdView(s,env){
+ return {canIdentify:spIdentityConfig(env)&&spIdEligible(s),guardianNeeded:!!s?.spGuardian&&!s.approved}
+}
+function spAdult(birth,now){
+ if(typeof birth!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(birth))return null;
+ const date=new Date(birth+'T00:00:00Z');
+ const today=new Date(now+32400000).toISOString().slice(0,10);
+ if(!Number.isFinite(+date)||date.toISOString().slice(0,10)!==birth||birth<'1900-01-01'||birth>today)return null;
+ return birth<=String(Number(today.slice(0,4))-19)+today.slice(4)
+}
+export function spIdentityFlow(env,change=mutate,http=fetch){
+ const guard=(s,u)=>{
+  if(!spIdentityConfig(env)||!spIdEligible(s)||s.owner!==hash(String(u.id),emailOf(u.email)))fail('계정과 이메일 인증 상태를 다시 확인해 주세요.',403)
+ };
+ async function begin(u){
+  return change(String(u.id),s=>{
+   guard(s,u);enqueueReview(s);
+   const t=Date.now(),recent=(s.spIdTimes||[]).filter(n=>n>t-3600000);
+   if(recent.length>=5||recent.at(-1)>t-30000)fail('잠시 후 다시 시도해 주세요. 30초 간격으로 시간당 5회까지 가능해요.',429);
+   s.spIdTimes=[...recent,t];
+   const id='spiv'+ref(),customerId='sp'+ref();
+   s.spId={id,customerId,at:t,request:s.request,channel:env.PORTONE_IDENTITY_CHANNEL_KEY,store:env.PORTONE_STORE_ID,checks:0};
+   return {identityVerificationId:id,storeId:s.spId.store,channelKey:s.spId.channel,customer:{customerId}}
+  })
+ }
+ async function complete(u,id){
+  const uid=String(u.id);
+  const current=s=>{
+   guard(s,u);
+   const x=s.spId;
+   if(!x||x.id!==id||x.request!==s.request||x.channel!==env.PORTONE_IDENTITY_CHANNEL_KEY||x.store!==env.PORTONE_STORE_ID||Date.now()-x.at>=600000)fail('인증 요청이 만료됐어요. 다시 시작해 주세요.',409);
+   return x
+  };
+  const x=await change(uid,s=>{const x=current(s);if(++x.checks>5)fail('본인인증을 다시 시작해 주세요.',429);return {...x}});
+  const response=await http('https://api.portone.io/identity-verifications/'+encodeURIComponent(x.id)+'?storeId='+encodeURIComponent(x.store),{headers:{Authorization:'PortOne '+env.PORTONE_API_SECRET},redirect:'error',signal:AbortSignal.timeout(12000)});
+  if(!response.ok)fail('본인인증 결과를 조회할 수 없어요. 잠시 후 다시 확인해 주세요.',502);
+  const r=await response.json(),time=Date.parse(r?.verifiedAt);
+  const adult=spAdult(r?.verifiedCustomer?.birthDate,Date.now());
+  if(r?.status!=='VERIFIED'||r.version!=='V2'||r.id!==x.id||r.channel?.key!==x.channel||r.channel?.type!=='LIVE'||r.verifiedCustomer?.id!==x.customerId||r.storeId!=null&&r.storeId!==x.store||!Number.isFinite(time)||time<x.at-30000||time>Date.now()+30000||adult===null)
+   fail('본인인증 결과가 일치하지 않아요. 구독 문의로 알려 주세요.',403);
+  return change(uid,s=>{
+   current(s);delete s.spId;
+   if(!adult){s.spGuardian=true;return {guardianNeeded:true}}
+   review(s,'adult',x.id);
+   return {verified:true}
+  })
+ }
+ return {begin,complete}
+}
 function enqueueReview(s){
  if(!s.verified||s.approved||s.review&&s.review!=='none')return;
  s.request=ref();s.requestTime=Date.now();s.review='pending';s.approved=false

@@ -32,6 +32,18 @@ function draw(s){
  $('why').textContent=s.pending?'승인 결과 확인 전에는 결제를 다시 시도할 수 없습니다.':s.uncertain?'갱신 예약 상태 확인이 필요합니다. 고객지원에 문의하세요.':s.issue?card?'등록한 카드로 결제하거나 등록 절차를 종료하세요.':'미완료된 등록이 있습니다. 다시 시작하려면 등록을 종료하세요.':!s.approved?'이메일과 구매 자격을 먼저 확인하세요.':'현재 이 계정의 신규 결제는 열려 있지 않습니다.';
  if(s.reviewPending&&!s.approved&&!s.pending&&!s.active&&!s.issue&&!s.uncertain)$('why').textContent='구매 자격을 확인 중이에요. 확인이 끝나면 결제 상태를 다시 확인해 주세요.';
  $('gate').hidden=s.reviewPending||s.approved||s.active||!!s.pending;
+ // SP_IDENTITY_FLOW_V1
+ const showIdentity=(s.canIdentify||s.guardianNeeded)&&s.verified&&!s.approved&&!s.active&&!s.ready&&!s.pending&&!s.issue&&!s.renew&&!s.uncertain;
+ $('spIdPanel').hidden=!showIdentity;
+ if(showIdentity){
+  if($('planPreview'))$('planPreview').hidden=true;
+  $('hold').hidden=true;
+  $('spIdGuardian').hidden=!s.guardianNeeded;
+  $('spIdStart').hidden=!!s.guardianNeeded;
+  $('spIdTitle').textContent=s.guardianNeeded?'구독 전 보호자 동의':'스코어패스 정기구독';
+  $('spIdSupport').href='mailto:scorepath.support@gmail.com?subject='+encodeURIComponent('스코어패스 구독 문의')+'&body='+encodeURIComponent('구독 절차를 안내해 주세요. '+(/^[a-f0-9]{24}$/.test(s.ref||'')?'문의번호 '+s.ref:''));
+  $('spIdRetry').hidden=!readIdentity();
+ }
  $('stop').hidden=!(s.renew||s.uncertain);
  $('refund').hidden=!last||last.status!=='PAID'||!!last.refund||!!s.pending;
  $('refund').textContent=last?.pilot?'실결제 9,900원 전액 취소':'최근 결제 환불 신청';
@@ -51,6 +63,29 @@ async function run(fn){
 }
 const action=(id,fn)=>$(id).onclick=()=>run(fn);
 function receive(k,issueId){if(!k||!issueId)fail('카드 등록을 완료하지 못했습니다.');card={billingKey:k,issueId};sessionStorage.removeItem(reference)}
+const identityStorage='scorepath-id-start-v1';
+function readIdentity(){try{return sessionStorage.getItem(identityStorage)}catch{return null}}
+function forgetIdentity(){try{sessionStorage.removeItem(identityStorage)}catch{}}
+async function finishIdentity(id){
+ if(!id||id!==readIdentity())fail('인증을 시작한 창에서 다시 시도해 주세요.');
+ const result=await api('/identity/finish',{identityVerificationId:id});
+ forgetIdentity();
+ if(result.guardianNeeded)return '본인인증이 끝났어요. 보호자 동의 안내를 확인해 주세요.';
+ if(!result.verified)fail('인증 결과를 다시 확인해 주세요.');
+ return '본인인증이 끝났어요. 이용 조건을 확인하고 카드를 등록해 주세요.'
+}
+action('spIdRetry',()=>finishIdentity(readIdentity()));
+action('spIdentify',async()=>{
+ if(!state?.canIdentify)fail('구독 상태를 새로고침해 주세요.');
+ if(!window.PortOne)await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://cdn.portone.io/v2/browser-sdk.js';script.onload=resolve;script.onerror=()=>reject(Error('본인인증 창을 열 수 없어요.'));document.head.append(script)});
+ if(typeof window.PortOne?.requestIdentityVerification!=='function')fail('인증 창을 열 수 없어요. 새로고침해 주세요.');
+ const q=await api('/identity/start',{confirm:true});
+ sessionStorage.setItem(identityStorage,q.identityVerificationId);
+ const r=await window.PortOne.requestIdentityVerification({...q,redirectUrl:location.origin+location.pathname+'?spiv=1'});
+ if(r===undefined)return '';
+ if(r.code){forgetIdentity();fail('본인인증이 완료되지 않았어요. 결제되지 않았습니다.')}
+ return finishIdentity(r.identityVerificationId)
+});
 action('issue',async()=>{
  const name=$('name').value.trim();
  if(!name||!$('terms').checked||state.mode==='public'&&!$('renew').checked)fail('이름과 필수 동의를 확인하세요.');
@@ -75,5 +110,10 @@ action('refund',async()=>{
  if(confirm(p.pilot?'이 9,900원 결제를 전액 취소하고 이용권을 종료할까요?':'환불 심사를 요청할까요? 갱신 해지는 별도로 진행하세요.')){
  const r=await api('/refund',{pid:p.id});return r.cancelled?'포트원에서 전액 취소를 확인했습니다.':'환불 요청이 접수됐습니다.'}
 });
-run(async()=>{if(query.has('billingKey')){receive(query.get('billingKey'),sessionStorage.getItem(reference));query.delete('billingKey');return '최종 결제 조건을 확인하세요.'}if(query.has('code'))return '카드 등록 상태를 확인하세요.'})
+run(async()=>{
+ if(query.has('spiv')||query.has('identityVerificationId')){
+  if(query.has('code')){forgetIdentity();return '본인인증이 완료되지 않았어요.'}
+  return finishIdentity(query.get('identityVerificationId'))
+ }
+ if(query.has('billingKey')){receive(query.get('billingKey'),sessionStorage.getItem(reference));query.delete('billingKey');return '최종 결제 조건을 확인하세요.'}if(query.has('code'))return '카드 등록 상태를 확인하세요.'})
 })();

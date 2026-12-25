@@ -1,5 +1,6 @@
 // SP_GMAIL_R1
 import {notice,wake} from './mail.mjs';
+import {spIdentityFlow,spIdView} from './gate.mjs';
 // ScorePath live KPN. Keep secrets on the server. This module makes no payment on import.
 import {randomBytes,createHash,createCipheriv,createDecipheriv} from 'node:crypto';
 const price=9900, period=30*86400000, policy='sp-30d-9900-v1';
@@ -76,7 +77,7 @@ export function engine(db,env=process.env,http=fetch){
 
  function view(s,g,u){
   const p=current(s);
-  return {price,policy,mode:mode==='pilot'?'pilot':'public',ready:allowed(g,u),reviewPending:g.review==="pending",verified:!!g.verified,approved:eligible(g),ref:g.ref,
+  return {...(ready&&mode==='public'?spIdView(g,env):{}),price,policy,mode:mode==='pilot'?'pilot':'public',ready:allowed(g,u),reviewPending:g.review==="pending",verified:!!g.verified,approved:eligible(g),ref:g.ref,
    active:entitled(s),end:s.end||null,renew:s.next?.status==='SCHEDULED',issue:s.intent?.until>Date.now()?s.intent.issue:null,
    pending:!!s.pending,uncertain:!!s.next&&s.next.status!=='SCHEDULED',last:p?.id,
    orders:(s.orders||[]).slice(-12).reverse().map(({id,status,paidAt,pilot,refund,created})=>({id,status,paidAt,pilot,refund,created}))}
@@ -228,6 +229,18 @@ export function installLive(app,auth,bcrypt,Webhook){
   }catch(e){err(res,e)}
  });
  route('',(_,u)=>pay.status(u));
+ // SP_IDENTITY_FLOW_V1
+ const identity=spIdentityFlow(env);
+ const idAction=fn=>async(uid,u,b)=>{
+  if(!pay.ready||pay.mode!=='public')fail('현재 구독을 시작할 수 없어요.',403);
+  try{return await fn(u,b)}catch(e){if(e.safe)fail(e.message,e.status);throw e}
+ };
+ route('/identity/start',idAction((u,b)=>{
+  if(b?.confirm!==true)fail('본인인증 안내를 확인해 주세요.',400);
+  return identity.begin(u)
+ }));
+ route('/identity/finish',idAction((u,b)=>identity.complete(u,b?.identityVerificationId)));
+
  route('/intent',async(uid,u,b)=>{
   if(app.locals.scorePathCommerceHasPaid?.(uid))fail('기존 이용권이 있습니다. 만료 후 다시 시도하세요.');
   return pay.start(uid,u,b)
@@ -266,4 +279,5 @@ export function installLive(app,auth,bcrypt,Webhook){
   }catch{res.sendStatus(503)}
  });
  console.log('[ScorePath 9900] 신규 결제 설정:',pay.ready?pay.mode:'OFF','/ 포트원 통신은 별도 확인');
+ console.log('[ScorePath ID]',pay.ready&&pay.mode==='public'&&spIdView({verified:1},env).canIdentify?'CONFIGURED (실인증 확인 필요)':'OFF');
 }
