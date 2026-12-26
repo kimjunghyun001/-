@@ -10,7 +10,8 @@
   signal?.addEventListener('abort',()=>clearInterval(timer),{once:true});return timer
  };
  const loc=container?new URL(container.path,location.origin):location;
- const up=()=>container?container.host.scrollTo(0,0):window.scrollTo(0,0);
+ // SP_NATIVE_STUDIO_V1
+ const up=()=>container?.native?(container.host.offsetWidth&&window.scrollTo(0,0)):container?container.host.scrollTo(0,0):window.scrollTo(0,0);
  const refresh=()=>signal?.aborted?undefined:container?window.dispatchEvent(new PopStateEvent('popstate')):location.reload();
 'use strict';
 (async()=>{

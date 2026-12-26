@@ -1,7 +1,10 @@
-#scorePathMainNavigationV01:has(#spMakerTab){display:flex!important;gap:3px!important;padding:5px!important}
-#scorePathMainNavigationV01:has(#spMakerTab) button[data-main-tab]{flex:1 1 0!important;min-width:0!important;padding:6px 1px!important;display:flex!important;align-items:center;justify-content:center;flex-direction:column!important;gap:3px!important}
-#scorePathMainNavigationV01 button#spMakerTab{flex:1.95 1 0!important;min-width:0!important;display:flex!important;align-items:center;justify-content:center;flex-direction:column;gap:3px;border:1px solid #aac5f9;border-radius:10px;background:#edf4ff;color:#1646b0;font-weight:750;padding:5px 0;cursor:pointer}
-#spMakerTab span:last-child{font-size:clamp(10px,2.75vw,13px);white-space:normal;word-break:keep-all;line-height:1.25}
-#spMakerTab span:first-child{font-size:17px}
-#spMakerTab:hover{background:#dceaff!important}
+/* SP_NATIVE_STUDIO_V1 */
+#scorePathMainNavigationV01:has(#spStudioMainTab){gap:3px!important;padding:5px!important}
+#scorePathMainNavigationV01:has(#spStudioMainTab) button[data-main-tab]{flex:1 1 0!important;min-width:0!important;padding:7px 1px!important;display:flex!important;align-items:center;justify-content:center;flex-direction:column!important;gap:3px!important}
+#scorePathMainNavigationV01 button#spStudioMainTab[data-main-tab]{flex:2 1 0!important;word-break:keep-all;line-height:1.2}
+#spStudioMainTab span:last-child{font-size:clamp(10px,2.85vw,12px)}
+#cardStudioNative{width:100%;min-width:0;grid-column:1/-1}
+html[data-scorepath-main-tab="studio"] #appShell>:not(#scorePathMainNavigationV01):not(#cardStudioNative):not(style):not(script){display:none!important}
+html:not([data-scorepath-main-tab="studio"]) #cardStudioNative{display:none!important}
 #spTip{display:block;margin:8px 0;color:#1653bf;font-size:14px;overflow-wrap:anywhere}
+@media print{html[data-scorepath-main-tab="studio"] #scorePathMainNavigationV01{display:none!important}}

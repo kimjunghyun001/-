@@ -4624,6 +4624,7 @@ function setScorePathMainNavigationV01(tab) {
     // =====================================
 
     const pages = {
+        studio: ["cardStudioNative"], // SP_NATIVE_STUDIO_V1
 
         // 홈: 추천 + 문제 입력 + 분석 결과
         home: [
@@ -4924,6 +4925,7 @@ function setScorePathMainNavigationV01(tab) {
     // 기존 화면 상태 유지
     document.documentElement.dataset.scorepathMainTab =
         tab;
+    window.dispatchEvent(new Event('spNativeTab'));
 
     // =====================================
     // ON/OFF 버튼 생성 및 상태 갱신
@@ -5613,6 +5615,7 @@ function setupScorePathMainNavigationV01() {
             <span>성장</span>
         </button>
 
+        <button type="button" id="spStudioMainTab" data-main-tab="studio" aria-label="모의고사 문제생성"><span class="scorepath-nav-icon" aria-hidden="true">📝</span><span>모의고사 문제생성</span></button>
         <button
             type="button"
             data-main-tab="exams"
@@ -5916,7 +5919,7 @@ function setupScorePathMainNavigationV01() {
 
     const tabOrder = [
         "home",
-        "review",
+        "review", "studio",
         "exams"
     ];
 
