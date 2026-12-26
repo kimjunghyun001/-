@@ -1,8 +1,22 @@
+// SP_ONE_SCREEN_V1
+;((container)=>{
+ 'use strict';
+ if(container?.ctl.signal.aborted)return;
+ const scope=container?.scope||document,signal=container?.ctl.signal;
+ const listen=(obj,...args)=>obj.addEventListener(...args,...(signal?[{signal}]:[]));
+ const repeat=(fn,delay)=>{
+  if(signal?.aborted)return;
+  const timer=setInterval(fn,delay);
+  signal?.addEventListener('abort',()=>clearInterval(timer),{once:true});return timer
+ };
+ const loc=container?new URL(container.path,location.origin):location;
+ const up=()=>container?container.host.scrollTo(0,0):window.scrollTo(0,0);
+ const refresh=()=>signal?.aborted?undefined:container?window.dispatchEvent(new PopStateEvent('popstate')):location.reload();
 'use strict';
 (()=>{
-const $=id=>document.getElementById(id),say=t=>$('notice').textContent=t;
-const query=new URLSearchParams(location.search);
-if(location.search)history.replaceState(null,'',location.pathname);
+const $=id=>scope.getElementById(id),say=t=>$('notice').textContent=t;
+const query=new URLSearchParams(loc.search);
+if(loc.search)history.replaceState(null,'',loc.pathname);
 let state,card=null,busy=false,family=false;
 const proofKey='sp-payer-v1';
 function proof(){try{return sessionStorage.getItem(proofKey)||''}catch{return ''}}
@@ -114,7 +128,7 @@ async function identify(){
  }else sessionStorage.removeItem(proofKey);
  const q=await api('/identity/start',{confirm:true,...(family?{payer:true,proof:proof(),terms:true,renew:true,policy:state.policy,price:9900,guardianConsent:'sp-guardian-v1'}:{})});
  sessionStorage.setItem(identityStorage,q.identityVerificationId);
- const r=await window.PortOne.requestIdentityVerification({...q,redirectUrl:location.origin+location.pathname+'?spiv=1'});
+ const r=await window.PortOne.requestIdentityVerification({...q,redirectUrl:loc.origin+loc.pathname+'?spiv=1'});
  if(r===undefined)return '';
  if(r.code){forgetIdentity();fail('본인인증이 완료되지 않았어요. 결제되지 않았습니다.')}
  return finishIdentity(r.identityVerificationId)
@@ -168,7 +182,7 @@ $('acceptForm').onsubmit=e=>{
  if(!latest.ready||latest.checkoutPaused||latest.active||latest.renew||latest.issue||latest.uncertain||latest.pending||!!latest.payerReady!==family||latest.ref!==state.ref||latest.mode!==state.mode||latest.policy!==state.policy||latest.price!==9900)fail('구독 상태가 변경됐어요. 다시 확인해 주세요.');
  const q=await api('/intent',{...(family?{proof:proof(),guardianConsent:'sp-guardian-v1'}:{}),noticeVersion:'sp-notice-v1',name,price:9900,mode:state.mode,policy:state.policy,terms:true,renew:state.mode==='public'});
  sessionStorage.setItem(reference,q.issueId);
- const r=await window.PortOne.requestIssueBillingKey({...q,redirectUrl:location.origin+location.pathname});
+ const r=await window.PortOne.requestIssueBillingKey({...q,redirectUrl:loc.origin+loc.pathname});
  if(r===undefined)return;
  if(r.code){await api('/reset',{issueId:q.issueId});fail('카드 등록이 완료되지 않았습니다.')}
  receive(r.billingKey,q.issueId);return '카드 등록 완료. 아직 결제하지 않았습니다.'
@@ -214,3 +228,5 @@ run(async()=>{
  }
  if(query.has('billingKey')){receive(query.get('billingKey'),sessionStorage.getItem(reference));query.delete('billingKey');return '최종 결제 조건을 확인하세요.'}if(query.has('code'))return '카드 등록 상태를 확인하세요.'})
 })();
+
+})(document.currentScript?.spOne);

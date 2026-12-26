@@ -1,6 +1,20 @@
+// SP_ONE_SCREEN_V1
+;((container)=>{
+ 'use strict';
+ if(container?.ctl.signal.aborted)return;
+ const scope=container?.scope||document,signal=container?.ctl.signal;
+ const listen=(obj,...args)=>obj.addEventListener(...args,...(signal?[{signal}]:[]));
+ const repeat=(fn,delay)=>{
+  if(signal?.aborted)return;
+  const timer=setInterval(fn,delay);
+  signal?.addEventListener('abort',()=>clearInterval(timer),{once:true});return timer
+ };
+ const loc=container?new URL(container.path,location.origin):location;
+ const up=()=>container?container.host.scrollTo(0,0):window.scrollTo(0,0);
+ const refresh=()=>signal?.aborted?undefined:container?window.dispatchEvent(new PopStateEvent('popstate')):location.reload();
 'use strict';
 (()=>{
- const box=document.getElementById('spShare');
+ const box=scope.getElementById('spShare');
  if(!box)return;
  box.innerHTML=`<h2>부모님께 결제 요청하기</h2>
  <p id="shareIntro">보호자가 직접 구독하면 이 계정에 Pro가 적용돼요.</p>
@@ -14,10 +28,10 @@
  <small>부모님께만 보내세요. 새 링크를 만들면 이전 링크는 만료돼요.</small>
  </div><button id="killRequest" class="alt">이전 요청 취소</button>
  <p role="status" id="shareResult"></p>`;
- const $=id=>document.getElementById(id),say=t=>$('shareResult').textContent=t;
+ const $=id=>scope.getElementById(id),say=t=>$('shareResult').textContent=t;
  let state,link='',msg='',last,expires;
  function clear(){link=msg='';$('shareTools').hidden=true;$('shareQR').hidden=true;$('sendSms').removeAttribute('href');$('makeRequest').textContent='24시간 결제 링크 만들기'}
- window.addEventListener('sp-family-state',e=>{
+ listen(window,'sp-family-state',e=>{
   state=e.detail;
   box.hidden=!(state.verified&&state.mode==='public'&&!state.active&&!state.pending&&!state.renew&&!state.uncertain&&(!state.issue||state.familyBusy)&&!state.checkoutPaused);
   if(last!==state.ref||box.hidden){clear();say('')} last=state.ref;
@@ -31,7 +45,7 @@
    const x=await res.json();if(!res.ok)throw Error(x.error||'상태를 다시 확인하세요.');
    clear();if(last!==ref)return;
    if(x.cancelled){say('요청을 취소했어요.');$('sync').click();return}
-   link=location.origin+'/sp-family.html#r='+x.link;
+   link=loc.origin+'/sp-family.html#r='+x.link;
    msg='스코어패스 Pro 결제 요청 · 30일마다 9,900원 · 요청번호 '+x.code;
    $('shareTools').hidden=false;$('makeRequest').textContent='새 링크로 교체';
    $('shareCode').textContent='요청번호 '+x.code;
@@ -54,8 +68,10 @@
   if(Date.now()>=expires){clear();say('공유 링크가 만료됐어요.');return}
   checking=true;
   try{const res=await fetch('/api/sp-pay',{cache:'no-store'});if(!res.ok)return;const s=await res.json();
-   if(s.active||s.ref!==last){clear();location.reload()}
+   if(s.active||s.ref!==last){clear();refresh()}
   }catch{}finally{checking=false}
  }
- setInterval(check,15000);window.addEventListener('focus',check)
+ repeat(check,15000);listen(window,'focus',check)
 })();
+
+})(document.currentScript?.spOne);

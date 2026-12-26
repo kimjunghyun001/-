@@ -1,6 +1,20 @@
+// SP_ONE_SCREEN_V1
+;((container)=>{
+ 'use strict';
+ if(container?.ctl.signal.aborted)return;
+ const scope=container?.scope||document,signal=container?.ctl.signal;
+ const listen=(obj,...args)=>obj.addEventListener(...args,...(signal?[{signal}]:[]));
+ const repeat=(fn,delay)=>{
+  if(signal?.aborted)return;
+  const timer=setInterval(fn,delay);
+  signal?.addEventListener('abort',()=>clearInterval(timer),{once:true});return timer
+ };
+ const loc=container?new URL(container.path,location.origin):location;
+ const up=()=>container?container.host.scrollTo(0,0):window.scrollTo(0,0);
+ const refresh=()=>signal?.aborted?undefined:container?window.dispatchEvent(new PopStateEvent('popstate')):location.reload();
 'use strict';
 (async()=>{
-const $=id=>document.getElementById(id),stage=$('stage'),side=$('side');
+const $=id=>scope.getElementById(id),stage=$('stage'),side=$('side');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const norm=v=>String(v??'').trim().normalize('NFC').replace(/−/g,'-').replace(/[０-９]/g,c=>String(c.charCodeAt(0)-65296));
 const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
@@ -9,7 +23,7 @@ const read=(s,k,def)=>{try{return JSON.parse(s.getItem(k))??def}catch{return def
 const write=(s,k,v)=>{try{s.setItem(k,JSON.stringify(v));return true}catch{return false}};
 let data,err=false,active=false,timer,run,qs,records,key,bank=[],who='guest',storeOK=true;
 try{const res=await fetch('/api/auth/me',{cache:'no-store',signal:AbortSignal.timeout(12000)});
- if(res.ok){data=(await res.json()).dashboard;if(data?.user?.id==null||!Array.isArray(data.wrongNotes))throw Error()}
+ if(signal?.aborted)return;if(res.ok){data=(await res.json()).dashboard;if(data?.user?.id==null||!Array.isArray(data.wrongNotes))throw Error()}
  else if(res.status!==401)err=true
 }catch{data=null;err=true}
 if(data){
@@ -38,11 +52,11 @@ function samples(){
  }
  return [...new Map(set.map(q=>[q.p,q])).values()]
 }
-function paint(body,right=''){stage.innerHTML=body;side.innerHTML=right;window.scrollTo(0,0)}
+function paint(body,right=''){stage.innerHTML=body;side.innerHTML=right;up()}
 function historyBox(){return '<article><h2>최근 성적</h2>'+(records.length?records.slice(0,5).map(r=>'<div class="line"><small>'+esc(r.date)+' · '+esc(r.label)+'</small><div class="row"><b>'+esc(r.score)+'점</b><small>'+esc(r.hit)+' / '+esc(r.n)+' 정답</small></div></div>').join('')+'<button id="clear" class="full">성적 기록 삭제</button>':'<p class="sub">첫 시험을 마치면 이곳에 점수가 표시돼요.</p>')+'<small>이 브라우저에만 저장돼요.</small></article>'}
 let practice=false,auto=false,promptLock=false;
 const opts=a=>a.map(x=>'<option>'+esc(x)+'</option>').join('');
-async function send(route,payload){
+async function send(route,payload){if(signal?.aborted)throw Error('화면을 닫았어요.');
  const r=await fetch('/api/sp-studio/'+route,{method:'POST',headers:{'Content-Type':'application/json','x-sp-studio':'1'},body:JSON.stringify({...payload,owner:data.user.id}),signal:AbortSignal.timeout(245000)});
  const v=await r.json().catch(()=>({}));
  if(!r.ok)throw Error(v.error||'서버 연결을 확인하세요.');return v
@@ -123,14 +137,14 @@ function studio(){
 function printSheet(list,label){
  const page=document.createElement('div');page.id='sheet';
  page.innerHTML='<h1>'+esc(label)+' 모의고사</h1>'+list.map((q,i)=>'<section><b>'+(i+1)+'번</b>'+question(q)+(q.opts||[]).map((o,j)=>'<p>'+'①②③④⑤'[j]+' '+esc(o)+'</p>').join('')+'<p>답　___________________</p></section>').join('');
- document.body.append(page);window.print();page.remove()
+ (container?.body||document.body).append(page);window.print();page.remove()
 }
 function supplements(){
  const ai=qs.some(q=>q.paper);
  side.insertAdjacentHTML('beforeend','<article><h2>복습 자료</h2><button class="full" id="cards">개념 카드로 복습</button><button id="print" class="full">시험지 인쇄 / PDF</button>'+(run.summary?.length?'<details><summary>핵심 요약</summary><p class="ans">'+esc([...new Set(run.summary)].join('\n'))+'</p></details>':'')+'</article>');
  $('print').onclick=()=>printSheet(qs,run.label);
  $('cards').onclick=()=>{
-  let j=0;const modal=document.createElement('dialog');document.body.append(modal);
+  let j=0;const modal=document.createElement('dialog');(container?.body||document.body).append(modal);
   const show=()=>{
    const q=qs[j];modal.innerHTML='<div class="row"><b>복습 카드 '+(j+1)+' / '+qs.length+'</b><button id="closeCard">닫기</button></div>'+question(q)+'<details><summary>정답 확인</summary><p class="ans">'+esc(q.a)+'<br>'+esc(q.e)+'</p></details><button id="nextCard" class="main full">다음 카드</button>';
    $('closeCard').onclick=()=>modal.close();$('nextCard').onclick=()=>{j=(j+1)%qs.length;show()}
@@ -207,7 +221,7 @@ function begin(list,min,label,summary=[]){
  since=0;qs=list;const t=Date.now();run={times:list.map(()=>0),manual:{},summary,practice,auto,items:list.map(q=>q.id||q),start:t,end:t+min*60000,min,label,i:0,answers:list.map(()=>''),flags:list.map(()=>false),uid:crypto.randomUUID()};
  launch()
 }
-function launch(){practice=run.practice;auto=run.auto;active=true;timer=setInterval(tick,300);draw()}
+function launch(){practice=run.practice;auto=run.auto;active=true;timer=repeat(tick,300);draw()}
 function save(){storeOK=write(sessionStorage,key,run)}
 function tick(){
  if(!active)return;
@@ -266,9 +280,9 @@ function results(pos=-1){
  $('home').onclick=()=>{sessionStorage.removeItem(key);setup()};$('again').onclick=()=>begin(qs.filter((q,i)=>!run.ok[i]),Math.ceil(run.min*(n-hit)/n),'오답 재시험')
  supplements();
 }
-window.addEventListener('pagehide',()=>{if(active){elapsed();save()}});
-window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
-document.addEventListener('visibilitychange',tick);
+listen(window,'pagehide',()=>{if(active){elapsed();save()}});
+listen(window,'pageshow',e=>{if(e.persisted)refresh()});
+listen(document,'visibilitychange',tick);
 run=read(sessionStorage,key,null);
 if(run?.items?.length){
  qs=run.items.map(x=>typeof x==='string'?bank.find(q=>q.id===x):x);
@@ -276,4 +290,6 @@ if(run?.items?.length){
  sessionStorage.removeItem(key)
 }
 setup()
-})().catch(()=>{document.getElementById('stage').textContent='시험을 불러오지 못했어요. 브라우저 저장 권한을 확인하고 새로고침하세요.'})
+})().catch(()=>{scope.getElementById('stage').textContent='시험을 불러오지 못했어요. 브라우저 저장 권한을 확인하고 새로고침하세요.'})
+
+})(document.currentScript?.spOne);

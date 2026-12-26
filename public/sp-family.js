@@ -1,14 +1,28 @@
+// SP_ONE_SCREEN_V1
+;((container)=>{
+ 'use strict';
+ if(container?.ctl.signal.aborted)return;
+ const scope=container?.scope||document,signal=container?.ctl.signal;
+ const listen=(obj,...args)=>obj.addEventListener(...args,...(signal?[{signal}]:[]));
+ const repeat=(fn,delay)=>{
+  if(signal?.aborted)return;
+  const timer=setInterval(fn,delay);
+  signal?.addEventListener('abort',()=>clearInterval(timer),{once:true});return timer
+ };
+ const loc=container?new URL(container.path,location.origin):location;
+ const up=()=>container?container.host.scrollTo(0,0):window.scrollTo(0,0);
+ const refresh=()=>signal?.aborted?undefined:container?window.dispatchEvent(new PopStateEvent('popstate')):location.reload();
 'use strict';
 (()=>{
- const $=id=>document.getElementById(id);
- const store='sp-family-v1',frag=new URLSearchParams(location.hash.slice(1)),q=new URLSearchParams(location.search);
- if(location.search||location.hash)history.replaceState(null,'',location.pathname);
+ const $=id=>scope.getElementById(id);
+ const store='sp-family-v1',frag=new URLSearchParams(loc.hash.slice(1)),q=new URLSearchParams(loc.search);
+ if(loc.search||loc.hash)history.replaceState(null,'',loc.pathname);
  const rand=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');
  let ctx={},status,offer,busy=false;
  const memo=()=>sessionStorage.setItem(store,JSON.stringify(ctx));
  const say=t=>$('note').textContent=t;
  const date=x=>new Date(x).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'});
- const base=location.origin+location.pathname;
+ const base=loc.origin+loc.pathname;
  function show(id){
   $('body').hidden=false;
   for(const name of ['verify','order','manage'])$(name).hidden=id!==name
@@ -16,7 +30,7 @@
  async function api(op,extra={}){
   const data=['sync','status','stop','refund'].includes(op)?{key:ctx.key,manage:ctx.manage}:{link:ctx.link,secret:ctx.secret};
   const res=await fetch('/api/sp-family/'+op,{method:'POST',headers:{'Content-Type':'application/json','x-sp-family':'1'},body:JSON.stringify({...data,...extra}),cache:'no-store',credentials:'same-origin'});
-  if(res.status===401)throw Error('다른 탭에서 먼저 보호자 계정으로 로그인하세요.');
+  if(res.status===401)throw Error('보호자 계정 로그인 버튼을 눌러 주세요.');
   const x=await res.json().catch(()=>({}));
   if(!res.ok)throw Error(x.error||'처리 결과를 확인할 수 없어요.');
   return x
@@ -124,3 +138,5 @@
   return view()
  })
 })();
+
+})(document.currentScript?.spOne);

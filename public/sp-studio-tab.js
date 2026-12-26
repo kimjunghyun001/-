@@ -29,5 +29,5 @@
   }catch{}
  };
  new MutationObserver(show).observe(document.body,{childList:true,subtree:true});show();
- window.addEventListener('pageshow',()=>{last=undefined;show()})
+ window.addEventListener('spOneReturn',()=>{last=undefined;show()});window.addEventListener('pageshow',()=>{last=undefined;show()})
 })();
