@@ -19,7 +19,7 @@
   body.innerHTML='<main><section id="stage" aria-label="모의고사 문제생성">시험 준비 중…</section><aside id="side"></aside></main>';
   scope.append(link,style,body);
   const v=current={scope,host,body,owner:user(),path:'/sp-studio.html',ctl:new AbortController(),native:true};
-  const script=document.createElement('script');script.spOne=v;script.src='/sp-studio.js?v=native1';
+  const script=document.createElement('script');script.spOne=v;script.src='/sp-studio.js?v=campus2';
   script.onload=()=>script.remove();
   script.onerror=()=>{script.remove();if(v!==current)return;const btn=document.createElement('button');btn.textContent='모의고사 다시 불러오기';btn.onclick=()=>{dispose();update()};scope.getElementById('stage').replaceChildren(btn)};
   document.head.append(script)

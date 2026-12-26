@@ -15219,29 +15219,86 @@ app.post(
 // 기존 로그인 상태 확인 API
 // =====================================
 
-// SP_SCHOOL_V1
+// SP_CAMPUS_V2
 {
- const cache=new Map(),limits=new Map();
- app.get('/api/sp-school',requireAuth,async(req,res)=>{
-  res.set('Cache-Control','no-store');
-  const q=String(req.query.q||'').trim(),key=process.env.NEIS_API_KEY;
-  if(!key)return res.sendStatus(503);
-  if(!/^[가-힣a-zA-Z0-9 .·()-]{2,40}$/.test(q))return res.sendStatus(400);
-  const user=String(req.currentUser.id),now=Date.now();
-  for(const [k,v] of limits)if(v.end<=now)limits.delete(k);
-  const limit=limits.get(user)||{n:0,end:now+60000};
-  limits.set(user,limit);if(++limit.n>12)return res.sendStatus(429);
-  if(cache.get(q)?.end>now)return res.json(cache.get(q).rows);
-  try{
-   const params=new URLSearchParams({KEY:key,Type:'json',pIndex:'1',pSize:'20',SCHUL_NM:q});
-   const response=await fetch('https://open.neis.go.kr/hub/schoolInfo?'+params,{signal:AbortSignal.timeout(7000),redirect:'error'});
-   if(!response.ok)throw Error();
-   const body=await response.json(),list=body.schoolInfo?.find(x=>x.row)?.row;
-   if(!list&&body.RESULT?.CODE!=='INFO-200')throw Error();
-   const rows=(list||[]).slice(0,20).map(x=>({name:x.SCHUL_NM,kind:x.SCHUL_KND_SC_NM,address:x.ORG_RDNMA,url:x.HMPG_ADRES}));
-   if(cache.size>=100)cache.delete(cache.keys().next().value);
-   cache.set(q,{rows,end:now+600000});res.json(rows)
-  }catch{res.sendStatus(502)}
+ const cache=new Map(),limits=new Map(),schools=new Map();
+ const day=(n=0)=>new Date(Date.now()+32400000+n*86400000).toISOString().slice(0,10).replaceAll('-','');
+ const keyOf=x=>x.office+'-'+x.code;
+ const fail=(status,error)=>{throw Object.assign(new Error(error),{status})};
+ const txt=(x,n=180)=>String(x??'').replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]*>/g,'').trim().slice(0,n);
+ async function neis(type,args){
+  const key=process.env.NEIS_API_KEY?.trim();
+  if(!key)fail(503,'학교 정보 연결 설정을 확인해 주세요.');
+  const id=JSON.stringify([type,args]),now=Date.now();
+  if(cache.get(id)?.until>now)return cache.get(id).rows;
+  const params=new URLSearchParams({KEY:key,Type:'json',pIndex:'1',pSize:type==='schoolInfo'?'100':'500',...args});
+  const r=await fetch('https://open.neis.go.kr/hub/'+type+'?'+params,{signal:AbortSignal.timeout(8500),redirect:'error'});
+  if(!r.ok)throw Error();
+  const d=await r.json(),rows=d[type]?.find(x=>x.row)?.row;
+  if(d.RESULT?.CODE==='INFO-200')return [];
+  if(!Array.isArray(rows))throw Error();
+  if(cache.size>=65)cache.delete(cache.keys().next().value);
+  cache.set(id,{rows,until:now+600000});return rows
+ }
+ function route(method,path,fn){
+  app[method]('/api/sp-school'+path,requireAuth,async(req,res)=>{
+   res.set('Cache-Control','private, no-store');
+   try{
+    const id=String(req.currentUser.id),now=Date.now();
+    if(method==='post'&&(!req.is('application/json')||req.get('x-sp-campus')!=='1'||!['https://'+req.get('host'),'http://'+req.get('host')].includes(req.get('origin'))))return res.sendStatus(403);
+    if(method==='post'&&String(req.body?.owner)!==id)fail(409,'로그인 계정이 변경됐어요. 새로고침해 주세요.');
+    for(const [k,v] of limits)if(v.end<=now)limits.delete(k);
+    const lim=limits.get(id)||{end:now+60000,n:0};limits.set(id,lim);
+    if(++lim.n>45)fail(429,'잠시 후 다시 시도하세요.');
+    res.json(await fn(req,req.currentUser.spCampusV2||null))
+   }catch(e){const code=[400,409,429,503].includes(e.status)?e.status:502;res.status(code).json({error:code===502?'나이스 응답을 받지 못했어요. 잠시 후 다시 시도하세요.':e.message})}
+  })
+ }
+ route('get','',async req=>{
+  const q=String(req.query.q||'').trim(),office=String(req.query.office||'');
+  if(!/^[가-힣a-zA-Z0-9 .·()-]{2,40}$/.test(q)||office&&!/^[A-Z]\d{2}$/.test(office))fail(400,'학교 이름을 두 글자 이상 입력하세요.');
+  const rows=await neis('schoolInfo',{SCHUL_NM:q,...(office?{ATPT_OFCDC_SC_CODE:office}:{})});
+  return rows.map(x=>{
+   const item={office:txt(x.ATPT_OFCDC_SC_CODE),code:txt(x.SD_SCHUL_CODE),name:txt(x.SCHUL_NM),address:txt(x.ORG_RDNMA),kind:txt(x.SCHUL_KND_SC_NM),url:txt(x.HMPG_ADRES,400)};
+   if(!/^https?:\/\//i.test(item.url))item.url='';
+   if(!/^[A-Z]\d{2}-\d{6,10}$/.test(keyOf(item)))return null;
+   if(schools.size>=2000)schools.delete(schools.keys().next().value);
+   schools.set(keyOf(item),item);return item
+  }).filter(Boolean)
+ });
+ route('get','/mine',(req,school)=>({school,owner:req.currentUser.id}));
+ route('post','/mine',(req)=>{
+  const k=req.body.school;
+  const school=k===null?null:schools.get(k);
+  if(school===undefined)fail(409,'학교를 다시 검색한 뒤 저장해 주세요.');
+  if(school)req.currentUser.spCampusV2=school;else delete req.currentUser.spCampusV2;
+  writeDb(req.db);return {school}
+ });
+ route('get','/info',async(req,s)=>{
+  if(!s||keyOf(s)!==req.query.school)fail(409,'내 학교를 다시 확인해 주세요.');
+  const p={ATPT_OFCDC_SC_CODE:s.office,SD_SCHUL_CODE:s.code},type=req.query.type;
+  const date=String(req.query.date||day());
+  if(!/^\d{8}$/.test(date)||date<day(-365)||date>day(365))fail(400,'오늘 기준 1년 이내 날짜를 선택하세요.');
+  if(type==='events'){
+   const rows=await neis('SchoolSchedule',{...p,AA_FROM_YMD:day(),AA_TO_YMD:day(120)});
+   return rows.map(x=>({date:txt(x.AA_YMD),title:txt(x.EVENT_NM),grades:['ONE','TW','THREE','FR','FIV','SIX'].map((g,i)=>x[g+'_GRADE_EVENT_YN']==='Y'?i+1:0).filter(Boolean)})).filter(x=>x.date>=day()&&x.date<=day(120)&&x.title).sort((a,b)=>a.date.localeCompare(b.date))
+  }
+  if(type==='majors'){
+   const rows=await neis('schoolMajorinfo',p);return [...new Set(rows.map(x=>txt(x.DDDEP_NM||x.MAJOR_NM)).filter(Boolean))]
+  }
+  if(type==='meals'){
+   const rows=await neis('mealServiceDietInfo',{...p,MLSV_YMD:date});
+   return rows.map(x=>({title:txt(x.MMEAL_SC_NM),text:txt(x.DDISH_NM,1800),energy:txt(x.CAL_INFO)}))
+  }
+  if(type==='classes'){
+   const service=({'초등학교':'elsTimetable','중학교':'misTimetable','고등학교':'hisTimetable','특수학교':'spsTimetable'})[s.kind];
+   const grade=String(req.query.grade||''),room=String(req.query.room||'').trim();
+   if(!service)fail(400,'이 학교 유형은 시간표를 지원하지 않아요.');
+   if(!/^[1-6]$/.test(grade)||!/^[가-힣a-zA-Z0-9 .()-]{1,24}$/.test(room))fail(400,'학년과 반을 확인해 주세요.');
+   const rows=await neis(service,{...p,ALL_TI_YMD:date,GRADE:grade,CLASS_NM:room});
+   return rows.filter(x=>String(x.GRADE)===grade&&String(x.CLASS_NM).trim()===room).map(x=>({period:txt(x.PERIO),subject:txt(x.ITRT_CNTNT),major:txt(x.DDDEP_NM)})).sort((a,b)=>Number(a.period)-Number(b.period))
+  }
+  fail(400,'조회 메뉴를 확인해 주세요.')
  })
 }
 // SP_MOCK_STUDIO_V1

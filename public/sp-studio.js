@@ -195,13 +195,7 @@ function setup(){
  historyBox()+'<article><h2>우리 학교 찾기</h2><p class="sub">학교명으로 주소와 홈페이지를 확인하세요.</p><form id="school"><input aria-label="학교명" required maxlength="40" minlength="2" placeholder="학교 이름"><button class="full">학교 검색</button></form><div id="schools" role="status"></div><p class="sub">출처 · <a href="https://open.neis.go.kr/" target="_blank" rel="noopener">나이스 교육정보 개방 포털</a></p></article>');
  studio();
  if($('clear'))$('clear').onclick=()=>{if(confirm('이 브라우저의 최근 성적을 삭제할까요?')){records=[];localStorage.removeItem(key);setup()}};
- $('school').onsubmit=async e=>{
-  e.preventDefault();const out=$('schools'),btn=e.target.querySelector('button');btn.disabled=true;out.textContent='검색 중…';
-  try{const r=await fetch('/api/sp-school?q='+encodeURIComponent(e.target.querySelector('input').value.trim())),v=await r.json();
-   if(!r.ok)throw Error();
-   out.innerHTML=v.map(x=>'<div class="line"><strong>'+esc(x.name)+'</strong><br><small>'+esc(x.kind)+' · '+esc(x.address)+'</small>'+(x.url&&/^https?:\/\//i.test(x.url)?'<br><a target="_blank" rel="noopener noreferrer" href="'+esc(x.url)+'">학교 홈페이지 ↗</a>':'')+'</div>').join('')||'검색 결과가 없어요.'
-  }catch{out.innerHTML='<p>학교 조회를 이용할 수 없어요.</p><a href="https://www.schoolinfo.go.kr/" target="_blank" rel="noopener">학교알리미에서 찾기 ↗</a>'}finally{btn.disabled=false}
- };
+ window.mountScorePathCampus($('school').closest('article'),data?.user?.id,$);
  if(bank.length&&bank.every(q=>q.solved))$('source').value='all';
  let pool;
  function update(reset){
